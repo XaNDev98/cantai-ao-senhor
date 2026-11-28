@@ -712,3 +712,22 @@ html[data-tema="claro"] .song-hero::after { background: linear-gradient(180deg, 
 .tema-seg .i { width: 18px; height: 18px; }
 .hero-tema { position: absolute; top: calc(10px + var(--safe-t)); right: 56px; z-index: 2; color: var(--gold-2); }
 html[data-tema="claro"] .hero-gear, html[data-tema="claro"] .hero-tema { color: #f0d9a4; }
+
+/* ---------- importar por link ---------- */
+.add-btns { display: grid; gap: 10px; max-width: 300px; margin: 0 auto; }
+.add-foot { margin: 22px 16px 0; padding: 14px; border-radius: 16px; border: 1px dashed var(--line); text-align: center; }
+.add-foot > span { display: block; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.add-foot > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.imp-link { display: flex; align-items: center; gap: 12px; margin: 14px 16px 0; padding: 12px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.imp-link > .i:first-child { color: var(--gold); }
+.imp-link > span { flex: 1; }
+.imp-link b { display: block; font-weight: 600; font-size: 15px; }
+.imp-link small { display: block; color: var(--muted); font-size: 12.5px; }
+.imp-hero { text-align: center; padding: 14px 6px 2px; }
+.imp-hero .i { width: 40px; height: 40px; color: var(--gold); stroke-width: 1.4; }
+.imp-hero > b { display: block; font: 600 22px/1.2 var(--serif); margin-top: 6px; }
+.imp-hero p { color: var(--muted); font-size: 13.5px; margin: 6px 0 0; line-height: 1.5; }
+.imp-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.imp-note { color: var(--muted-2); font-size: 12px; line-height: 1.5; margin: 0; text-align: center; }
+.empty .add-btns .i { width: 20px; height: 20px; margin: 0; stroke-width: 1.8; color: inherit; }
+.imp-hero p b { color: var(--text); }

@@ -58,6 +58,7 @@
     cross: '<path d="M12 3v18M7 8h10"/>',
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     book: '<path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5v13"/>',
+    link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
     folder: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
@@ -371,6 +372,9 @@
 
   views.buscar = (_, q) => {
     const termo = q.get('q') || '';
+    // colou um link na busca: vai direto para a importação
+    if (isURL(termo)) { setTimeout(() => go('#/importar?url=' + encodeURIComponent(termo.trim()), true)); return { tab: '', html: topbar('Importar por link') }; }
+    const addBtns = `<div class="add-btns"><a class="btn gold" href="#/nova">${ic('plus')} Adicionar música</a><a class="btn" href="#/importar">${ic('link')} Importar por link</a></div>`;
     const filtro = q.get('f') || 'todas';
     const res = search(termo, filtro);
     const webOk = filtro === 'todas' || filtro === 'letra';
@@ -389,7 +393,8 @@
         <ul class="list">${res.map(r => searchRow(r.s, r.snip ? `<span class="snip">…${r.snip}…</span>` : '')).join('')}</ul>` : ''}
       ${termo ? '<div id="pptres"></div>' : ''}
       ${termo && webOk ? `<div class="sec-title">Na internet <span class="src-tag">LRCLIB</span></div><div id="webres"><div class="hint loading"><span class="spin"></span> Buscando letras…</div></div>` : ''}
-      ${termo && !webOk && !res.length ? emptyState('search', 'Nada encontrado', 'Tente outra palavra ou cadastre a música você mesmo.', `<a class="btn gold" href="#/nova">${ic('plus')} Adicionar música</a>`) : ''}`,
+      ${termo && !webOk && !res.length ? emptyState('search', 'Nada encontrado', 'Tente outra palavra ou cadastre a música você mesmo.', addBtns) : ''}
+      ${termo && (res.length || webOk) ? `<div class="add-foot"><span>Não achou a música?</span><div><a class="btn small" href="#/nova">${ic('plus', 'sm')} Adicionar</a><a class="btn small" href="#/importar">${ic('link', 'sm')} Importar por link</a></div></div>` : ''}`,
       after(el) {
         $$('[data-filter]', el).forEach(b => b.onclick = () => go(`#/buscar?q=${encodeURIComponent(termo)}&f=${b.dataset.filter}`, true));
         const clr = $('[data-act="clear-search"]', el);
@@ -406,7 +411,7 @@
           if (!box.isConnected) return;
           if (!list.length) {
             box.innerHTML = res.length ? `<div class="hint">Nenhuma letra encontrada na internet para “${esc(termo)}”.</div>`
-              : emptyState('search', 'Nada encontrado', 'Confira a grafia, tente o nome do cantor junto (ex.: “segura na mão de Deus marcelo rossi”) ou cadastre a música.', `<a class="btn gold" href="#/nova">${ic('plus')} Adicionar música</a>`);
+              : emptyState('search', 'Nada encontrado', 'Confira a grafia, tente o nome do cantor junto (ex.: “segura na mão de Deus marcelo rossi”) ou cadastre a música.', addBtns);
             return;
           }
           box.innerHTML = `<ul class="list">${list.map((s, i) => searchRow(s, '', `data-web="${i}"`)).join('')}</ul>`;
@@ -1542,6 +1547,94 @@ Regras:
     };
   };
 
+  /* ---------- importar música por link ----------
+   * O navegador não pode ler sites de cifra diretamente (bloqueio de CORS), então a
+   * página é lida pelo serviço público r.jina.ai, que devolve o HTML. Do HTML pegamos
+   * o bloco <pre> (onde os sites guardam a cifra com os acordes alinhados), o título e
+   * o artista. O resultado abre no editor para a pessoa conferir antes de salvar. */
+  const READER = 'https://r.jina.ai/';
+  let importDraft = null;
+  const isURL = t => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(String(t || '').trim());
+  const SITE_SUFIXO = /^(cifra club|cifras|cifra|letras(\.mus\.br)?|letras\.com|ouvir música|vagalume|musixmatch|cifras\.com\.br|super cifras|katolik)$/i;
+  async function importFromURL(url) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 30000);
+    let html;
+    try {
+      const r = await fetch(READER + url, { headers: { 'X-Return-Format': 'html' }, signal: ctl.signal });
+      if (!r.ok) throw new Error('O site não respondeu (erro ' + r.status + ').');
+      html = await r.text();
+    } catch (e) {
+      throw new Error(e.name === 'AbortError' ? 'O site demorou demais para responder.' : (e.message || 'Não foi possível abrir o link.'));
+    } finally { clearTimeout(timer); }
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    if (/just a moment|access denied|attention required/i.test(doc.title)) throw new Error('Este site bloqueia a leitura automática. Abra o link, copie a cifra e cole no editor.');
+    // título e artista: "Título - Artista - Site"
+    const rawTitle = ((doc.querySelector('meta[property="og:title"]') || {}).content || doc.title || '').trim();
+    let parts = rawTitle.split(/\s+[-–|]\s+/).map(x => x.trim()).filter(Boolean);
+    while (parts.length > 1 && (SITE_SUFIXO.test(parts[parts.length - 1]) || /cifra|letra|acorde/i.test(parts[parts.length - 1]))) parts.pop();
+    const h1 = ((doc.querySelector('h1') || {}).textContent || '').trim();
+    const titulo = h1 && h1.length < 90 ? h1 : (parts[0] || '');
+    const autor = parts.length > 1 ? parts[1] : '';
+    // cifra: o maior <pre>; sem <pre>, tenta blocos de letra (sites só de letra)
+    const pres = [...doc.querySelectorAll('pre')].map(p => p.textContent).sort((a, b) => b.length - a.length);
+    let texto = pres[0] || '';
+    if (texto.trim().length < 40) {
+      const box = doc.querySelector('.lyric-original, .lyric, [class*="lyrics"], [class*="letra"], article');
+      if (box) {
+        box.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        box.querySelectorAll('p, div').forEach(p => p.append('\n\n'));
+        texto = box.textContent;
+      }
+    }
+    texto = texto.replace(/​/g, '').replace(/\n{3,}/g, '\n\n').trim();
+    if (texto.length < 40) throw new Error('Não encontrei a letra nesta página. Confira se o link abre a música (não a lista do artista).');
+    const clean = C.cleanPasted(texto, { titulo, autor });
+    let host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* link inválido */ }
+    return { titulo, autor, tom: clean.tom, texto: clean.texto, fonte: host ? 'Importada de ' + host : 'Importada da internet', url };
+  }
+
+  views.importar = (_, q) => {
+    const inicial = q.get('url') || '';
+    return {
+      tab: '',
+      html: `${topbar('Importar por link')}
+      <form class="form" id="imp">
+        <div class="imp-hero">${ic('link')}<b>Cole o link da música</b><p>Funciona com páginas de cifra que mostram a letra com os acordes, como o <b>Cifra Club</b>. A letra e a cifra entram no editor para você conferir e salvar.</p></div>
+        <div class="field"><label for="u">Link da música</label><input id="u" name="url" type="url" inputmode="url" value="${esc(inicial)}" placeholder="https://www.cifraclub.com.br/artista/musica/" required autocomplete="off"></div>
+        <div class="imp-row">
+          <button type="button" class="btn" data-act="pasteurl">${ic('paste', 'sm')} Colar</button>
+          <button class="btn gold">${ic('download', 'sm')} Buscar letra e cifra</button>
+        </div>
+        <div id="impmsg"></div>
+        <p class="imp-note">A página é lida pelo serviço público r.jina.ai. A música fica salva só neste aparelho. Alguns sites bloqueiam a leitura automática: nesses casos, copie a cifra no site e cole no editor.</p>
+      </form>`,
+      after(el) {
+        const f = $('#imp', el), msg = $('#impmsg', el), btn = $('button.gold', f);
+        const run = async () => {
+          const url = f.url.value.trim();
+          if (!isURL(url)) { msg.innerHTML = `<div class="hint">Cole um link completo, começando com https://</div>`; return; }
+          const old = btn.innerHTML;
+          btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Lendo a página…`; msg.innerHTML = '';
+          try {
+            importDraft = await importFromURL(url);
+            go('#/nova?import=1');
+          } catch (e) {
+            if (!el.isConnected) return;
+            msg.innerHTML = `<div class="web-note">${ic('info', 'sm')}<span>${esc(e.message)} <a href="${esc(url)}" target="_blank" rel="noopener">Abrir o link</a> · <a href="#/nova">Colar no editor</a></span></div>`;
+          } finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
+        };
+        f.onsubmit = e => { e.preventDefault(); run(); };
+        $('[data-act="pasteurl"]', f).onclick = async () => {
+          try { const t = (await navigator.clipboard.readText()).trim(); if (t) { f.url.value = t; if (isURL(t)) run(); } }
+          catch { toast('Toque no campo e cole o link'); f.url.focus(); }
+        };
+        if (inicial && isURL(inicial)) run(); else setTimeout(() => f.url.focus(), 50);
+      }
+    };
+  };
+
   /* ---------- editor ---------- */
   function saveUserSong(data, id) {
     const list = userSongs();
@@ -1565,10 +1658,13 @@ Regras:
   function editorView(existing, q) {
     const base = q && q.get('base') ? getSong(q.get('base')) : null;
     const fromWeb = !existing && isWeb(base);
-    const s = existing || (base ? { ...base, titulo: fromWeb ? base.titulo : base.titulo + ' (minha versão)' } : { titulo: '', categoria: (q && q.get('cat')) || 'entrada', tom: '', autor: '', texto: '' });
+    const draft = !existing && q && q.get('import') && importDraft ? importDraft : null;
+    const s = existing || draft || (base ? { ...base, titulo: fromWeb ? base.titulo : base.titulo + ' (minha versão)' } : { titulo: '', categoria: (q && q.get('cat')) || 'entrada', tom: '', autor: '', texto: '' });
     return {
       tab: '',
-      html: `${topbar(existing ? 'Editar música' : fromWeb ? 'Adicionar cifra' : 'Nova música')}
+      html: `${topbar(existing ? 'Editar música' : draft ? 'Conferir importação' : fromWeb ? 'Adicionar cifra' : 'Nova música')}
+      ${draft ? `<div class="web-note" style="margin:14px 16px 0">${ic('check', 'sm')}<span>Letra${C.hasChords(draft.texto) ? ' e cifra importadas' : ' importada (sem acordes)'} de <a href="${esc(draft.url)}" target="_blank" rel="noopener">${esc(draft.fonte.replace(/^Importada de /, ''))}</a>. Confira, escolha o momento da missa e toque em Salvar.</span></div>` : ''}
+      ${!existing && !draft && !fromWeb ? `<a class="imp-link" href="#/importar">${ic('link')}<span><b>Importar de um link</b><small>Cole o link de uma página de cifra (ex.: Cifra Club)</small></span>${ic('chev', 'sm')}</a>` : ''}
       ${fromWeb ? `<div class="web-note" style="margin:14px 16px 0">${ic('info', 'sm')}<span>Copie a cifra de um site (<a href="${chordSearchURL(base)}" target="_blank" rel="noopener">procurar cifra</a>), apague a letra abaixo e cole a cifra inteira. Os acordes que ficam na linha de cima são encaixados automaticamente.</span></div>` : ''}
       <form class="form" id="f">
         <div class="field"><label for="t">Título</label><input id="t" name="titulo" value="${esc(s.titulo)}" required></div>
@@ -1587,7 +1683,8 @@ Regras:
           e.preventDefault();
           if (!f.texto.value.trim()) return toast('Escreva a letra');
           const clean = C.cleanPasted(f.texto.value, { titulo: f.titulo.value, autor: f.autor.value });
-          const saved = saveUserSong({ titulo: f.titulo.value, categoria: f.categoria.value, tom: f.tom.value.trim() || clean.tom, autor: f.autor.value, texto: clean.texto }, existing && existing.id);
+          const saved = saveUserSong({ titulo: f.titulo.value, categoria: f.categoria.value, tom: f.tom.value.trim() || clean.tom, autor: f.autor.value, texto: clean.texto, fonte: draft ? draft.fonte : existing && existing.fonte }, existing && existing.id);
+          if (draft) importDraft = null;
           if (fromWeb) replaceRefs(base.id, saved.id); // a versão salva substitui a da internet
           toast(fromWeb ? 'Salva no seu acervo' : 'Música salva');
           go('#/musica/' + encodeURIComponent(saved.id), true);
