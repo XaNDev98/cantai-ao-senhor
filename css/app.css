@@ -667,3 +667,48 @@ body.e2-mode #view { padding-bottom: 0; }
 .lit-fim { font-style: italic; margin-top: 1.1em !important; }
 .lit-fim span { display: block; font-weight: 700; font-style: normal; }
 .lit-src { text-align: center; color: var(--muted-2); font-size: 11.5px; margin: 14px 16px 0; }
+
+/* ---------- tema claro ----------
+ * Ativado por <html data-tema="claro"> (Mais › Aparência). O escuro continua sendo o padrão. */
+html[data-tema="claro"] {
+  --bg: #f5f1e8;
+  --bg-2: #eee7d9;
+  --bg-3: #e5dbc6;
+  --card: #fffdf8;
+  --card-2: #f1ebdf;
+  --line: rgba(168, 116, 31, .3);
+  --line-soft: rgba(29, 36, 51, .1);
+  --gold: #a8741f;
+  --gold-2: #8a5d14;
+  --text: #1d2433;
+  --muted: #5d6679;
+  --muted-2: #8b92a3;
+  --paper: #fffdf8;
+  color-scheme: light;
+}
+@media (min-width: 560px) {
+  html[data-tema="claro"] body { background: radial-gradient(1200px 700px at 50% -10%, #fffaf0 0, #e9e1d0 70%) fixed; }
+}
+html[data-tema="claro"] .tabbar { background: rgba(255, 252, 246, .9); box-shadow: 0 -6px 20px rgba(60, 45, 20, .06); }
+html[data-tema="claro"] .topbar { background: rgba(245, 241, 232, .9); }
+html[data-tema="claro"] .tile { background: linear-gradient(160deg, #fffdf8, #f6efe1); box-shadow: 0 6px 18px rgba(60, 45, 20, .08); }
+html[data-tema="claro"] .menu, html[data-tema="claro"] .mini, html[data-tema="claro"] .lit-card,
+html[data-tema="claro"] .video-card, html[data-tema="claro"] .lit-date { box-shadow: 0 4px 14px rgba(60, 45, 20, .06); }
+html[data-tema="claro"] .paper { box-shadow: 0 8px 24px rgba(60, 45, 20, .1), inset 0 0 0 1px rgba(168, 116, 31, .12); }
+html[data-tema="claro"] .chip.on, html[data-tema="claro"] .seg button.on, html[data-tema="claro"] .srow .lc-b:active { background: #d6b26e; border-color: #c9a35c; color: #1a1406; }
+html[data-tema="claro"] .tabbar a.on::before, html[data-tema="claro"] .tab-badge { background: #c99a4f; }
+html[data-tema="claro"] .searchbar { background: #fff; box-shadow: inset 0 0 0 1px var(--line-soft), 0 4px 14px rgba(60, 45, 20, .06); }
+html[data-tema="claro"] .verse { color: #4a5266; }
+html[data-tema="claro"] .row .snip { color: var(--muted); }
+html[data-tema="claro"] .ia-note, html[data-tema="claro"] .web-note { color: var(--text); }
+html[data-tema="claro"] #toast { background: #1d2433; color: #f6f1e4; box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
+html[data-tema="claro"] .hero-art.photo::after { background: linear-gradient(180deg, rgba(7, 13, 28, .35) 0, rgba(7, 13, 28, 0) 18%, rgba(7, 13, 28, .1) 38%, rgba(7, 13, 28, .72) 62%, rgba(7, 13, 28, .55) 84%, var(--bg) 100%); }
+html[data-tema="claro"] .song-hero::after { background: linear-gradient(180deg, rgba(10, 20, 40, .05) 30%, rgba(10, 20, 40, .82)); }
+
+/* escolha de tema (Mais › Aparência) */
+.tema-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 16px 0; padding: 4px; border-radius: 16px; background: var(--card); border: 1px solid var(--line-soft); }
+.tema-seg button { height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--muted); }
+.tema-seg button.on { background: #d6b26e; color: #1a1406; }
+.tema-seg .i { width: 18px; height: 18px; }
+.hero-tema { position: absolute; top: calc(10px + var(--safe-t)); right: 56px; z-index: 2; color: var(--gold-2); }
+html[data-tema="claro"] .hero-gear, html[data-tema="claro"] .hero-tema { color: #f0d9a4; }

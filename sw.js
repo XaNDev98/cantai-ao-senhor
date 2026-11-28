@@ -1,5 +1,5 @@
 /* Service worker: o app funciona sem internet depois da primeira visita. */
-const VERSION = 'cantai-v21';
+const VERSION = 'cantai-v22';
 const SHELL = [
   './',
   'index.html',

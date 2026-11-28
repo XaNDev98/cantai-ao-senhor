@@ -227,6 +227,18 @@
   const settings = () => Object.assign({ fs: 19, modo: null, papel: 'claro' }, store.get('settings', {}));
   const setSettings = patch => store.set('settings', Object.assign(settings(), patch));
 
+  // tema do app: 'escuro' (padrão), 'claro' ou 'auto' (segue o celular)
+  const temaMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
+  const temaAtual = () => { const t = settings().tema || 'escuro'; return t === 'auto' ? (temaMQ && temaMQ.matches ? 'claro' : 'escuro') : t; };
+  function aplicarTema() {
+    const t = temaAtual();
+    document.documentElement.dataset.tema = t;
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.content = t === 'claro' ? '#f5f1e8' : '#0a1428';
+  }
+  aplicarTema();
+  if (temaMQ) (temaMQ.addEventListener ? temaMQ.addEventListener('change', aplicarTema) : temaMQ.addListener(aplicarTema));
+
   const DEFAULT_OPTS = { estilo: 'fundo', tema: 'noite', simples: 'preto', linhas: 4, titulo: true, repetir: true, maiusc: false, rodape: true, rotulo: true, escurecer: 0.5 };
   const pptOpts = () => Object.assign({}, DEFAULT_OPTS, store.get('pptOpts', {}));
   const setPptOpts = patch => store.set('pptOpts', Object.assign(pptOpts(), patch));
@@ -323,6 +335,7 @@
       tab: 'inicio',
       html: `<section class="hero">
         <div class="hero-art photo" role="img" aria-label="Interior da Catedral Nossa Senhora dos Prazeres"></div>
+        <button class="ib hero-tema" data-act="tema" aria-label="${temaAtual() === 'claro' ? 'Usar tema escuro' : 'Usar tema claro'}">${ic(temaAtual() === 'claro' ? 'moon' : 'sun')}</button>
         <a class="ib hero-gear" href="#/mais" aria-label="Configurações">${ic('gear')}</a>
         <div class="hero-in">
           <h1 class="brand"><span>Cantai ao</span><em>Senhor</em></h1>
@@ -346,7 +359,13 @@
       </section>
       ${h.length ? `<div class="sec-title">Vistas recentemente <a href="#/historico">Ver tudo</a></div>
       <div class="hscroll">${h.map(s => `<a class="mini" href="#/musica/${encodeURIComponent(s.id)}"><span class="thumb ${thumbCls(s)}" style="width:100%">${CROSS_THUMB}</span><b>${esc(s.titulo)}</b><span>${esc(catOf(s.categoria).nome)}</span></a>`).join('')}</div>` : ''}
-      <blockquote class="verse">“Cantarei eternamente as misericórdias do Senhor.”<cite>Sl 89(88),2</cite></blockquote>`
+      <blockquote class="verse">“Cantarei eternamente as misericórdias do Senhor.”<cite>Sl 89(88),2</cite></blockquote>`,
+      after(el) {
+        $('[data-act="tema"]', el).onclick = () => {
+          setSettings({ tema: temaAtual() === 'claro' ? 'escuro' : 'claro' });
+          aplicarTema(); render();
+        };
+      }
     };
   };
 
@@ -2118,6 +2137,11 @@ Regras:
         <a href="#/historico">${ic('clock')}<span>Histórico</span>${ic('chev', 'sm')}</a>
         <a href="#/buscar">${ic('search')}<span>Buscar</span>${ic('chev', 'sm')}</a>
       </div>
+      <div class="sec-title">Aparência</div>
+      <div class="tema-seg" role="radiogroup" aria-label="Tema do aplicativo">
+        ${[['claro', 'sun', 'Claro'], ['escuro', 'moon', 'Escuro'], ['auto', 'gear', 'Automático']].map(([k, i, l]) =>
+          `<button data-tema="${k}" role="radio" aria-checked="${(settings().tema || 'escuro') === k}" class="${(settings().tema || 'escuro') === k ? 'on' : ''}">${ic(i, 'sm')}${l}</button>`).join('')}
+      </div>
       <div class="sec-title">Backup</div>
       <div class="menu">
         <button data-act="export">${ic('download')}<span>Exportar minhas músicas<small>Arquivo .json para guardar ou enviar a outro aparelho</small></span></button>
@@ -2131,6 +2155,7 @@ Regras:
         <p style="opacity:.7">Versão 1.0</p>
       </div>`,
       after(el) {
+        $$('[data-tema]', el).forEach(b => b.onclick = () => { setSettings({ tema: b.dataset.tema }); aplicarTema(); render(); });
         $('[data-act="export"]', el).onclick = () => {
           const list = userSongs();
           if (!list.length) return toast('Você ainda não cadastrou músicas');
