@@ -731,3 +731,58 @@ html[data-tema="claro"] .hero-gear, html[data-tema="claro"] .hero-tema { color: 
 .imp-note { color: var(--muted-2); font-size: 12px; line-height: 1.5; margin: 0; text-align: center; }
 .empty .add-btns .i { width: 20px; height: 20px; margin: 0; stroke-width: 1.8; color: inherit; }
 .imp-hero p b { color: var(--text); }
+
+/* levar orações para outro aparelho */
+.oe-share { margin: 14px 16px 0; padding: 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--line-soft); display: grid; gap: 8px; }
+.oe-share b { font-weight: 600; font-size: 15px; }
+.oe-share small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.oe-share .oe-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* ---------- tablet ----------
+ * A partir de 768px o app ocupa mais a tela: atalhos em 4 colunas, listas em 2 colunas
+ * e textos de leitura (letra, cifra, liturgia, orações) numa coluna central confortável. */
+@media (min-width: 768px) {
+  #app, .tabbar { max-width: 1040px; }
+  :root { --tabbar-h: 70px; }
+  .tabbar { padding-left: 10%; padding-right: 10%; }
+  .tabbar a { font-size: 12px; flex-direction: row; gap: 8px; }
+  .tabbar a.on::before { top: -7px; width: 40px; }
+
+  /* início */
+  .hero { min-height: 520px; padding-left: 15%; padding-right: 15%; }
+  .brand span { font-size: 66px; }
+  .brand em { font-size: 76px; }
+  .tag { font-size: 24px; }
+  .search-pill { max-width: 620px; margin: 0 auto; width: 100%; }
+  .tiles { grid-template-columns: repeat(4, 1fr); gap: 14px; padding: 6px 24px 0; }
+  .tile.wide { grid-column: span 2; }
+  .sec-title, .hscroll { padding-left: 8px; padding-right: 8px; }
+  .verse { font-size: 24px; }
+
+  /* coluna central para formulários, leitura e configurações */
+  .searchbar, .seg, .tools, .paper, .nochords, .actions, .form, .menu, .tema-seg, .about,
+  .lit-nav, .lit-today, .lit-card, .lit-tabs, .lit-src, .oe-get, .oe-share, .oe-ok, .oe-nav,
+  .cstrip-head, .cstrip, .ia-note, .web-note, .imp-link, .add-foot, .hint, .empty, .chips {
+    width: auto; max-width: min(820px, 100% - 48px); margin-left: auto !important; margin-right: auto !important;
+  }
+  .paper { padding: 28px 34px 32px; }
+  .hero-art.photo { background-size: 100% auto; background-position: center 61%; }
+  .chips { padding-left: 0; padding-right: 0; }
+  .tools, .lit-nav, .oe-nav { padding-left: 0; padding-right: 0; }
+
+  /* listas em duas colunas (busca, categorias, favoritas, orações…) */
+  .list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; padding: 0 24px; }
+  .list > li { min-width: 0; }
+  .srow .row, .list .row { padding-left: 10px; padding-right: 10px; }
+
+  /* topo das músicas */
+  .song-hero { height: 280px; }
+  .song-hero .meta { left: 50%; right: auto; width: min(820px, 100% - 48px); transform: translateX(-50%); bottom: 22px; }
+  .song-hero h2 { font-size: 40px; }
+
+  #toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 24px); }
+}
+/* fora da área do app (laterais em telas largas), nos dois temas */
+@media (min-width: 1060px) {
+  html[data-tema="claro"] #app { box-shadow: 0 0 0 1px var(--line-soft), 0 30px 80px rgba(60, 45, 20, .14); }
+}

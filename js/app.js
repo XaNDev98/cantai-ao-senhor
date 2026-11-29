@@ -1296,16 +1296,49 @@ Regras:
     render();
   }
   /** Arquivo .json { oracoes: { "I": "texto", "DC-II": "texto", ... } } guardado no aparelho. */
+  function importOEData(raw) {
+    let data;
+    try { data = JSON.parse(String(raw).replace(/^\uFEFF/, '').trim()); } catch { return -1; }
+    const src = data && (data.oracoes || data);
+    let n = 0;
+    if (src && typeof src === 'object') for (const o of ORACOES) if (typeof src[o.id] === 'string' && saveOE(o.id, src[o.id])) n++;
+    return n;
+  }
+  function oeImportToast(n) {
+    toast(n < 0 ? 'Arquivo inválido: não é um arquivo de orações do app' : n ? `${n} ${n === 1 ? 'oração importada' : 'orações importadas'}` : 'Nenhuma oração encontrada no arquivo');
+  }
+  // aceita qualquer extensão (.json, .txt…): tablets às vezes não deixam escolher .json
   async function importOEFile(file) {
     if (!file) return;
+    let txt = '';
+    try { txt = await file.text(); } catch { return toast('Não consegui abrir o arquivo'); }
+    oeImportToast(importOEData(txt));
+    render();
+  }
+  async function pasteOEFile() {
+    let txt = '';
+    try { txt = await navigator.clipboard.readText(); } catch { /* sem permissão */ }
+    if (!txt.trim()) return toast('Nada copiado. Abra o arquivo, selecione tudo e copie.');
+    oeImportToast(importOEData(txt));
+    render();
+  }
+  /** Gera o arquivo com as orações salvas neste aparelho, para levar a outro (tablet, celular). */
+  async function exportOE(fmt) {
+    const oracoes = {};
+    for (const o of ORACOES) { const t = oeText(o.id); if (t) oracoes[o.id] = t; }
+    const n = Object.keys(oracoes).length;
+    if (!n) return toast('Nenhuma oração salva neste aparelho');
+    const json = JSON.stringify({ app: 'Cantai ao Senhor', tipo: 'oracoes-eucaristicas', versao: 1, oracoes }, null, 1);
+    const nome = 'oracoes-eucaristicas.' + fmt;
+    const file = new File([json], nome, { type: fmt === 'txt' ? 'text/plain' : 'application/json' });
     try {
-      const data = JSON.parse(await file.text());
-      const src = data && (data.oracoes || data);
-      let n = 0;
-      for (const o of ORACOES) if (typeof src[o.id] === 'string' && saveOE(o.id, src[o.id])) n++;
-      toast(n ? `${n} ${n === 1 ? 'oração importada' : 'orações importadas'}` : 'Nenhuma oração encontrada no arquivo');
-      render();
-    } catch { toast('Arquivo inválido'); }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Orações Eucarísticas' }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Arquivo gerado com ${n} ${n === 1 ? 'oração' : 'orações'}`);
   }
   function renderOE(txt) {
     return txt.split(/\n{2,}/).map(par => `<p>${par.split('\n').map(l => {
@@ -1335,9 +1368,16 @@ Regras:
             <a class="btn small" href="${OE_SITE}" target="_blank" rel="noopener">${ic('search', 'sm')} Abrir o site</a>
             ${canClip ? `<button class="btn small gold" data-act="oepaste">${ic('paste', 'sm')} Colar oração copiada</button>` : ''}
           </div>
-          <label class="btn small block oe-file">${ic('upload', 'sm')} Importar arquivo de orações (.json)<input type="file" accept=".json,application/json" hidden data-act="oefile"></label>
+          <label class="btn small block oe-file">${ic('upload', 'sm')} Importar arquivo de orações<input type="file" hidden data-act="oefile"></label>
+          ${canClip ? `<button class="btn small block oe-file" data-act="oepastefile">${ic('paste', 'sm')} Colar conteúdo do arquivo</button>` : ''}
           <small>Feito uma vez, a oração fica no seu aparelho e abre aqui, limpa e sem internet.</small>
         </div>` : `<div class="oe-ok">${ic('check', 'sm')} As ${ORACOES.length} orações estão salvas neste aparelho.</div>`}
+        ${n ? `<div class="oe-share">
+          <b>Levar para outro aparelho</b>
+          <small>Gere o arquivo aqui e abra no tablet ou celular em <em>Importar arquivo de orações</em>.</small>
+          <div class="oe-btns"><button class="btn small" data-act="oeexp" data-fmt="json">${ic('download', 'sm')} Arquivo .json</button><button class="btn small" data-act="oeexp" data-fmt="txt">${ic('download', 'sm')} Arquivo .txt</button></div>
+          ${n >= ORACOES.length ? `<label class="btn small block">${ic('upload', 'sm')} Importar arquivo de orações<input type="file" hidden data-act="oefile"></label>` : ''}
+        </div>` : ''}
         <ul class="list">${ORACOES.map(o => {
           const ok = !!oeText(o.id);
           return `<li><a class="row" href="#/oracoes/${o.id}">
@@ -1346,7 +1386,9 @@ Regras:
         }).join('')}</ul>`,
         after(el) {
           const b = $('[data-act="oepaste"]', el); if (b) b.onclick = () => pasteOE(null);
-          const f = $('[data-act="oefile"]', el); if (f) f.onchange = e => importOEFile(e.target.files[0]);
+          $$('[data-act="oefile"]', el).forEach(f => f.onchange = e => importOEFile(e.target.files[0]));
+          const pf = $('[data-act="oepastefile"]', el); if (pf) pf.onclick = pasteOEFile;
+          $$('[data-act="oeexp"]', el).forEach(b => b.onclick = () => exportOE(b.dataset.fmt));
         }
       };
     }
@@ -2242,7 +2284,7 @@ Regras:
       <div class="sec-title">Backup</div>
       <div class="menu">
         <button data-act="export">${ic('download')}<span>Exportar minhas músicas<small>Arquivo .json para guardar ou enviar a outro aparelho</small></span></button>
-        <label>${ic('upload')}<span>Importar músicas<small>De um arquivo exportado pelo app</small></span><input type="file" accept=".json,application/json" hidden data-act="import"></label>
+        <label>${ic('upload')}<span>Importar músicas<small>De um arquivo exportado pelo app</small></span><input type="file" hidden data-act="import"></label>
       </div>
       ${isStandalone() ? '' : `<div class="sec-title">Aplicativo</div>
       <div class="menu"><button data-act="install">${ic('install')}<span>Instalar no celular<small>Abre como app e funciona sem internet</small></span></button></div>`}
