@@ -33,7 +33,7 @@
           <button class="e2-btn gold" data-a="salvar" title="Salvar (Ctrl+S)">${ic('check', 'sm')} Salvar</button>
         </header>
         <nav class="e2-tabs" role="tablist">
-          ${[['inicio', 'Início'], ['inserir', 'Inserir'], ['fundo', 'Fundo'], ['organizar', 'Organizar'], ['slides', 'Slides']].map(([id, t]) => `<button data-aba="${id}" role="tab">${t}</button>`).join('')}
+          ${[['inicio', 'Início'], ['musicas', 'Músicas'], ['inserir', 'Inserir'], ['fundo', 'Fundo'], ['organizar', 'Organizar'], ['slides', 'Slides']].map(([id, t]) => `<button data-aba="${id}" role="tab">${t}</button>`).join('')}
         </nav>
         <div class="e2-ribbon"></div>
         <div class="e2-main">
@@ -75,10 +75,21 @@
       box.innerHTML = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(d => `<i data-h="${d}" class="h-${d}"></i>`).join('');
       scaler.querySelector('.e2-slide').appendChild(box);
     }
+    // marcas no painel: começo de cada música, slides vazios (espaço) e a música atual
+    let info = { ini: {}, vaz: new Set(), atual: null };
+    function calcInfo() {
+      const lista = musicas();
+      info = { ini: {}, vaz: new Set(), atual: musicaAtual(lista) };
+      lista.forEach(m => { info.ini[m.ini] = m; });
+      deck.slides.forEach((s, i) => { if (vazio(s)) info.vaz.add(i); });
+    }
     function thumbHTML(i) {
-      return `<button class="e2-th ${i === cur ? 'on' : ''}" data-th="${i}" title="Slide ${i + 1}"><span class="e2-thn">${i + 1}</span><div class="e2-thbox" style="aspect-ratio:${SE.W}/${H}"><div class="e2-thsc">${SE.slideHTML(deck.slides[i], deck, 480)}</div></div></button>`;
+      const m = info.ini[i], at = info.atual, v = info.vaz.has(i);
+      const naAtual = at && i >= at.ini && i <= at.fim;
+      return `<button class="e2-th ${i === cur ? 'on' : ''}${v ? ' vazio' : ''}${naAtual ? ' mus-on' : ''}" data-th="${i}" title="Slide ${i + 1}${m ? ' · ' + SE.escHtml(m.titulo) : v ? ' · espaço entre músicas' : ''}"><span class="e2-thn">${i + 1}</span>${v ? '<span class="e2-thv">espaço</span>' : ''}${m ? `<span class="e2-thm">♪ ${m.n + 1}. ${SE.escHtml(m.titulo)}</span>` : ''}<div class="e2-thbox" style="aspect-ratio:${SE.W}/${H}"><div class="e2-thsc">${SE.slideHTML(deck.slides[i], deck, 480)}</div></div></button>`;
     }
     function renderThumbs() {
+      calcInfo();
       thumbs.innerHTML = deck.slides.map((_, i) => thumbHTML(i)).join('') + `<button class="e2-th e2-thadd" data-a="novoSlide" title="Novo slide">${ic('plus')}</button>`;
       escalaThumbs();
       const on = $('.e2-th.on', thumbs); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -86,7 +97,189 @@
     let thumbTimer;
     function updThumb() {
       clearTimeout(thumbTimer);
-      thumbTimer = setTimeout(() => { const t = $(`[data-th="${cur}"]`, thumbs); if (t) t.outerHTML = thumbHTML(cur); }, 150);
+      thumbTimer = setTimeout(() => {
+        const antes = JSON.stringify([[...info.vaz], Object.values(info.ini).map(m => m.titulo)]);
+        calcInfo();
+        // o slide virou (ou deixou de ser) vazio, ou o nome da música mudou: redesenha as marcas
+        if (antes !== JSON.stringify([[...info.vaz], Object.values(info.ini).map(m => m.titulo)])) { renderThumbs(); if (aba === 'musicas') renderRibbon(); return; }
+        const t = $(`[data-th="${cur}"]`, thumbs); if (t) t.outerHTML = thumbHTML(cur);
+      }, 150);
+    }
+
+    /* ---------- músicas do PPT ----------
+     * Uma música é uma sequência de slides com texto; slides vazios separam as músicas.
+     * Entre uma música e outra ficam sempre ESPACO slides vazios. */
+    const ESPACO = C.ESPACO || 2;
+    const M = opts.musicas || { buscar: () => [], obter: () => null, opcoes: () => ({}) };
+    const txtDe = html => { const d = document.createElement('div'); d.innerHTML = String(html || '').replace(/<\/(p|div|li)>|<br\s*\/?>/gi, '\n'); return d.textContent.replace(/ /g, ' '); };
+    const textosDe = sl => sl.objs.filter(o => !o.lock && o.tipo !== 'imagem' && o.html).map(o => ({ o, t: txtDe(o.html).trim() })).filter(x => x.t);
+    const vazio = sl => !textosDe(sl).length && !sl.objs.some(o => !o.lock && o.tipo === 'imagem');
+    const maiorFonte = html => { let m = 0; String(html).replace(/font-size:\s*([\d.]+)pt/g, (_, n) => { m = Math.max(m, +n); }); return m; };
+    function tituloDe(sl) {
+      const tx = textosDe(sl).sort((a, b) => maiorFonte(b.o.html) - maiorFonte(a.o.html));
+      const l = tx.length ? (tx[0].t.split('\n').map(s => s.trim()).find(Boolean) || '') : '';
+      return !l ? 'Sem título' : l.length > 42 ? l.slice(0, 40) + '…' : l;
+    }
+    function musicas() {
+      const out = []; let m = null;
+      deck.slides.forEach((sl, i) => {
+        if (vazio(sl)) { m = null; return; }
+        if (!m) { m = { ini: i, fim: i }; out.push(m); } else m.fim = i;
+      });
+      out.forEach((x, n) => { x.n = n; x.titulo = tituloDe(deck.slides[x.ini]); });
+      return out;
+    }
+    function musicaAtual(lista = musicas()) {
+      if (!lista.length) return null;
+      return lista.find(m => cur >= m.ini && cur <= m.fim) || [...lista].reverse().find(m => m.fim < cur) || lista[0];
+    }
+    const slideVazio = base => ({ bg: SE.clone((base && base.bg) || { tipo: 'tema', tema: 'noite', escurecer: 0 }), objs: [] });
+    const vazios = base => Array.from({ length: ESPACO }, () => slideVazio(base));
+    /** Deixa exatamente ESPACO slides vazios entre as músicas. Devolve true se mudou algo. */
+    function arrumarEspacos() {
+      const s = deck.slides, lista = musicas();
+      if (lista.length < 2) return false;
+      const atual = s[cur];
+      const novo = s.slice(0, lista[0].ini);                    // vazios do começo ficam como estão
+      lista.forEach((m, i) => {
+        if (i > 0) {
+          const ant = lista[i - 1], vao = s.slice(ant.fim + 1, m.ini).slice(0, ESPACO);
+          while (vao.length < ESPACO) vao.push(slideVazio(vao[0] || s[ant.fim]));
+          novo.push(...vao);
+        }
+        novo.push(...s.slice(m.ini, m.fim + 1));
+      });
+      novo.push(...s.slice(lista[lista.length - 1].fim + 1));   // e os do fim também
+      const mudou = novo.length !== s.length || novo.some((x, i) => x !== s[i]);
+      if (mudou) { deck.slides = novo; const i = novo.indexOf(atual); cur = i >= 0 ? i : Math.min(cur, novo.length - 1); }
+      return mudou;
+    }
+    // estilo da música que serve de modelo: fundo, elementos do modelo, cor, fonte e caixa da letra
+    function estiloDe(m) {
+      const faixa = m ? deck.slides.slice(m.ini, m.fim + 1) : [S()];
+      let tpl = faixa[0], best = -1;
+      faixa.forEach(sl => { const n = textosDe(sl).reduce((a, x) => a + x.t.length, 0); if (n > best) { best = n; tpl = sl; } });
+      const pr = (textosDe(tpl).sort((a, b) => b.t.length - a.t.length)[0] || {}).o;
+      const cor = pr && (pr.html.match(/color:\s*(#[0-9a-f]{3,6}|rgba?\([^)]*\))/i) || [])[1];
+      const fonte = pr && (pr.html.match(/font-family:\s*([^;"]+)/i) || [])[1];
+      return {
+        bg: tpl.bg, layout: tpl.objs.filter(o => o.lock),
+        cor: cor ? SE.toHex(cor) : SE.corTextoPara(tpl.bg),
+        fonte: fonte ? fonte.replace(/&quot;/g, '').split(',')[0].replace(/["']/g, '').trim() || 'Calibri' : 'Calibri',
+        caixa: pr && pr.w > 300 && pr.h > 150 ? { x: pr.x, y: pr.y, w: pr.w, h: pr.h } : null
+      };
+    }
+    function caixaTexto(linhas, { x, y, w, h, pt, cor, fonte = 'Calibri', negrito = true, italico = false, vAlign = 'middle' }) {
+      const st = `font-family: ${fonte};font-size: ${pt}pt;color: ${cor};${negrito ? 'font-weight: bold;' : ''}${italico ? 'font-style: italic;' : ''}`;
+      const html = linhas.map(l => `<p style="text-align: center;"><span style="${st}">${SE.escHtml(l) || '&nbsp;'}</span></p>`).join('');
+      return { id: SE.uid(), tipo: 'texto', x, y, w, h, rot: 0, lock: false, html, vAlign, fill: null, borda: null };
+    }
+    /** Slides de uma música do acervo, no estilo da música modelo (mesmas opções do conversor de PPT). */
+    function slidesDaMusica(song, est) {
+      const o = M.opcoes() || {};
+      const yy = v => rnd(v * H / 540);
+      const cx = est.caixa || { x: 43, y: yy(61), w: 874, h: yy(414) };
+      return C.buildSlides(song, o, {}).map(s => {
+        const sl = { bg: SE.clone(est.bg), objs: est.layout.map(x => ({ ...SE.clone(x), id: SE.uid() })) };
+        if (s.type === 'title') {
+          sl.objs.push(caixaTexto([s.title], { x: 58, y: yy(144), w: 845, h: yy(158), pt: s.title.length > 34 ? 44 : 54, cor: est.cor, fonte: 'Georgia', vAlign: 'bottom' }));
+          if (s.sub) sl.objs.push(caixaTexto([s.sub], { x: 58, y: yy(335), w: 845, h: yy(58), pt: 22, cor: est.cor, fonte: 'Georgia', negrito: false, italico: true, vAlign: 'top' }));
+        } else {
+          // tamanho do conversor, limitado ao que cabe na caixa da música modelo
+          const maxLen = Math.max(8, ...s.lines.map(l => l.length)), cw = o.maiusc ? 0.6 : 0.5;
+          const pt = Math.max(16, Math.min(C.fitSize(s.lines, o.maiusc), Math.floor((cx.w - 20) / (maxLen * cw)), Math.floor((cx.h - 10) / (s.lines.length * 1.3))));
+          if (s.label) sl.objs.push(caixaTexto([s.label.toUpperCase()], { x: 36, y: yy(22), w: 888, h: yy(36), pt: 14, cor: est.cor, fonte: est.fonte }));
+          sl.objs.push(caixaTexto(s.lines, { ...cx, pt, cor: est.cor, fonte: est.fonte }));
+          if (s.foot) sl.objs.push(caixaTexto([s.foot], { x: 36, y: yy(488), w: 888, h: yy(30), pt: 12, cor: est.cor, fonte: est.fonte, negrito: false }));
+        }
+        return sl;
+      });
+    }
+    /** modo 'trocar': substitui a música alvo · 'inserir': coloca a música depois do alvo */
+    function aplicarMusica(song, alvo, modo) {
+      stopEdit();
+      const novos = slidesDaMusica(song, estiloDe(alvo));
+      if (!novos.length) { toast('Essa música não tem letra para virar slide'); return; }
+      mudar(() => {
+        if (modo === 'trocar' && alvo) deck.slides.splice(alvo.ini, alvo.fim - alvo.ini + 1, ...novos);
+        else { const pos = alvo ? alvo.fim + 1 : deck.slides.length; deck.slides.splice(pos, 0, ...vazios(deck.slides[pos - 1] || novos[0]), ...novos); }
+        cur = deck.slides.indexOf(novos[0]); selId = null;
+        arrumarEspacos();
+      });
+      renderThumbs();
+      toast(modo === 'trocar' ? `“${song.titulo}” entrou no lugar de “${alvo.titulo}”` : `“${song.titulo}” inserida`);
+    }
+    function apagarMusica(m) {
+      const lista = musicas();
+      if (lista.length < 2) { toast('Esta é a única música do PPT'); return; }
+      if (!confirm(`Tirar “${m.titulo}” do PPT? (${m.fim - m.ini + 1} slides)`)) return;
+      stopEdit();
+      // leva junto o espaço de antes (ou o de depois, se for a primeira música)
+      const ant = lista[m.n - 1], prox = lista[m.n + 1];
+      const ini = ant ? ant.fim + 1 : m.ini, fim = ant ? m.fim : prox.ini - 1;
+      mudar(() => { deck.slides.splice(ini, fim - ini + 1); cur = Math.min(ant ? ant.ini : ini, deck.slides.length - 1); selId = null; arrumarEspacos(); });
+      renderThumbs();
+      toast('Música tirada do PPT');
+    }
+    function moverMusica(m, dir) {
+      const lista = musicas(), outra = lista[m.n + dir];
+      if (!outra) return;
+      stopEdit();
+      const [p, q] = dir < 0 ? [outra, m] : [m, outra];          // p vem antes de q
+      mudar(() => {
+        const s = deck.slides, alvo = s[m.ini];
+        const P = s.slice(p.ini, p.fim + 1), G = s.slice(p.fim + 1, q.ini), Q = s.slice(q.ini, q.fim + 1);
+        s.splice(p.ini, q.fim - p.ini + 1, ...Q, ...G, ...P);
+        cur = s.indexOf(alvo); selId = null;
+      });
+      renderThumbs();
+    }
+    function escolherMusica(titulo, onPick) {
+      stopEdit();
+      const ov = document.createElement('div');
+      ov.className = 'e2-modal';
+      ov.innerHTML = `<div class="e2-mbox" role="dialog" aria-modal="true" aria-label="${SE.escHtml(titulo)}">
+          <header><b>${SE.escHtml(titulo)}</b><button class="e2-ib" data-x title="Fechar">${ic('x')}</button></header>
+          <div class="e2-mtabs"><button data-m="acervo" class="on">Do acervo</button><button data-m="colar">Colar a letra</button></div>
+          <div data-p="acervo"><input type="search" class="e2-min" placeholder="Buscar pelo nome ou por um trecho da letra…" autocomplete="off" enterkeyhint="search"><ul class="e2-mlist"></ul></div>
+          <form data-p="colar" hidden>
+            <input class="e2-min" name="titulo" placeholder="Nome da música" required autocomplete="off">
+            <textarea class="e2-min" name="texto" rows="9" required placeholder="Cole a letra aqui.&#10;Linha em branco separa as estrofes.&#10;Escreva Refrão: na linha de cima do refrão."></textarea>
+            <button class="e2-btn gold">${ic('check', 'sm')} Usar esta letra</button>
+          </form>
+          <p class="e2-mdica">Os slides novos seguem o fundo e as cores da música atual. Entre uma música e outra ficam ${ESPACO} slides vazios.</p>
+        </div>`;
+      $('.e2').appendChild(ov);
+      const inp = $('input[type=search]', ov), ul = $('.e2-mlist', ov), form = $('form', ov);
+      const listar = () => {
+        const r = M.buscar(inp.value);
+        ul.innerHTML = r.length
+          ? r.map(s => `<li><button type="button" data-song="${SE.escHtml(s.id)}"><b>${SE.escHtml(s.titulo)}</b>${s.sub ? `<small>${SE.escHtml(s.sub)}</small>` : ''}</button></li>`).join('')
+          : `<li class="e2-mvazio">Nenhuma música com “${SE.escHtml(inp.value)}”. Use <b>Colar a letra</b>.</li>`;
+      };
+      const fechar = () => { ov.remove(); document.removeEventListener('keydown', tecla, true); };
+      const tecla = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(); } };
+      document.addEventListener('keydown', tecla, true);
+      let deb; inp.oninput = () => { clearTimeout(deb); deb = setTimeout(listar, 150); };
+      ov.addEventListener('click', e => {
+        if (e.target === ov || e.target.closest('[data-x]')) { fechar(); return; }
+        const t = e.target.closest('[data-m]');
+        if (t) {
+          $$('[data-m]', ov).forEach(b => b.classList.toggle('on', b === t));
+          $$('[data-p]', ov).forEach(p => { p.hidden = p.dataset.p !== t.dataset.m; });
+          (t.dataset.m === 'colar' ? form.titulo : inp).focus();
+          return;
+        }
+        const b = e.target.closest('[data-song]');
+        if (b) { const s = M.obter(b.dataset.song); if (s) { fechar(); onPick(s); } }
+      });
+      form.onsubmit = e => {
+        e.preventDefault();
+        const t = form.titulo.value.trim(), x = form.texto.value;
+        if (!t || !x.trim()) return;
+        fechar(); onPick({ id: 'colada', titulo: t, texto: x, autor: '' });
+      };
+      listar(); inp.focus();
     }
     function updUndo() {
       $('[data-a="desfazer"]').disabled = !hist.length;
@@ -334,6 +527,16 @@
           + grupo('Parágrafo', ['left', 'center', 'right', 'justify'].map(a => B('al-' + a, ic('al' + a, 'sm'), { left: 'Alinhar à esquerda', center: 'Centralizar', right: 'Alinhar à direita', justify: 'Justificar' }[a], `${dis(temTexto)} class="e2-cmd ${temTexto && st.alinhar === a ? 'on' : ''}"`)).join('')
             + ['top', 'middle', 'bottom'].map(v => B('va-' + v, ic('va' + v, 'sm'), { top: 'Texto em cima', middle: 'Texto no meio', bottom: 'Texto embaixo' }[v], `${dis(temTexto)} class="e2-cmd ${temTexto && (o.vAlign || 'middle') === v ? 'on' : ''}"`)).join(''))
           + grupo('Caixa', `<label class="e2-cor" title="Cor de fundo da caixa">${ic('layers', 'sm')}<input type="color" data-c="fill" value="${(o && o.fill) || '#FFFFFF'}" ${dis(o && o.tipo !== 'imagem')}><i style="background:${(o && o.fill) || 'transparent'}"></i></label>${B('semfill', 'Sem fundo', 'Caixa sem cor de fundo', dis(o && o.tipo !== 'imagem' && o.fill))}`);
+      } else if (aba === 'musicas') {
+        const lista = musicas(), m = musicaAtual(lista);
+        h = (m ? grupo(`Música ${m.n + 1} de ${lista.length}`, `
+              <select data-c="musica" class="e2-mussel" title="Ir para outra música do PPT">${lista.map(x => `<option value="${x.n}" ${x === m ? 'selected' : ''}>${x.n + 1}. ${SE.escHtml(x.titulo)} · slide${x.fim > x.ini ? `s ${x.ini + 1}–${x.fim + 1}` : ` ${x.ini + 1}`}</option>`).join('')}</select>
+              ${B('trocarMus', `${ic('music', 'sm')} Trocar`, 'Trocar esta música por outra (só ela muda; o resto do PPT fica igual)')}
+              ${B('apagarMus', `${ic('trash', 'sm')} Tirar`, 'Tirar esta música do PPT', dis(lista.length > 1))}`)
+            + grupo('Ordem', B('musAntes', `${ic('up', 'sm')} Antes`, 'Passar esta música para antes da anterior', dis(m.n > 0)) + B('musDepois', `${ic('down', 'sm')} Depois`, 'Passar esta música para depois da próxima', dis(m.n < lista.length - 1)))
+          : grupo('Músicas', '<span class="e2-msg">Nenhuma música com texto neste PPT</span>'))
+          + grupo('Adicionar', B('novaMus', `${ic('plus', 'sm')} Música`, 'Inserir uma música depois desta') + B('separar', '✂ Separar aqui', `Uma música nova começa neste slide (põe ${ESPACO} slides vazios antes)`))
+          + grupo('Espaço entre músicas', B('espacos', `${ESPACO} slides vazios`, `Deixar ${ESPACO} slides vazios entre cada música do PPT`, dis(lista.length > 1)));
       } else if (aba === 'inserir') {
         h = grupo('Slides', B('novoSlide', `${ic('plus', 'sm')} Slide`, 'Novo slide depois deste') + B('dupSlide', `${ic('layers', 'sm')} Duplicar`, 'Duplicar este slide'))
           + grupo('Texto', B('novoTexto', `${ic('text', 'sm')} Caixa de texto`, 'Nova caixa de texto') + B('novoTitulo', `${ic('text', 'sm')} Título`, 'Título grande'))
@@ -392,7 +595,28 @@
       girar: () => { const o = sel(); if (o) mudar(() => { o.rot = ((o.rot || 0) + 15) % 360; }); },
       espelhar: () => { const o = sel(); if (o) mudar(() => { o.flipH = !o.flipH; }); },
       apagarObj: () => apagarObj(),
-      destravar: () => mudar(() => S().objs.forEach(x => { x.lock = false; }))
+      destravar: () => mudar(() => S().objs.forEach(x => { x.lock = false; })),
+      trocarMus: () => { const m = musicaAtual(); if (m) escolherMusica(`Trocar “${m.titulo}” por…`, s => aplicarMusica(s, m, 'trocar')); },
+      novaMus: () => { const m = musicaAtual(); escolherMusica(m ? `Inserir depois de “${m.titulo}”` : 'Inserir música', s => aplicarMusica(s, m, 'inserir')); },
+      apagarMus: () => { const m = musicaAtual(); if (m) apagarMusica(m); },
+      musAntes: () => { const m = musicaAtual(); if (m) moverMusica(m, -1); },
+      musDepois: () => { const m = musicaAtual(); if (m) moverMusica(m, 1); },
+      separar: () => {
+        if (vazio(S())) { toast('Escolha o slide onde a próxima música começa'); return; }
+        const m = musicaAtual();
+        if (m && m.ini === cur) { toast('Este slide já é o começo de uma música'); return; }
+        stopEdit();
+        mudar(() => { const sl = S(); deck.slides.splice(cur, 0, ...vazios(deck.slides[cur - 1])); cur = deck.slides.indexOf(sl); selId = null; });
+        renderThumbs();
+        toast(`Música separada com ${ESPACO} slides vazios`);
+      },
+      espacos: () => {
+        stopEdit();
+        const s0 = snap();
+        if (!arrumarEspacos()) { toast(`Já há ${ESPACO} slides vazios entre todas as músicas`); return; }
+        antes(s0); selId = null; renderAll();
+        toast(`Pronto: ${ESPACO} slides vazios entre cada música`);
+      }
     };
     ['left', 'center', 'right', 'justify'].forEach(a => { acoes['al-' + a] = () => formatar('alinhar', a); });
     ['top', 'middle', 'bottom'].forEach(v => { acoes['va-' + v] = () => { const o = sel(); if (o) mudar(() => { o.vAlign = v; }); }; });
@@ -407,14 +631,15 @@
       if (th) { stopEdit(); cur = +th.dataset.th; slideAtualMuda(); return; }
       const ab = e.target.closest('[data-aba]');
       if (ab) { aba = ab.dataset.aba; renderRibbon(); return; }
-      const sw = e.target.closest('[data-tema]');
+      const sw = e.target.closest('.e2-sw[data-tema]');           // o <html> também tem data-tema (tema do app)
       if (sw) { const t = sw.dataset.tema; mudar(() => { S().bg = { tipo: 'tema', tema: t, escurecer: 0 }; }); return; }
       const b = e.target.closest('[data-a]');
       if (b && !b.disabled && acoes[b.dataset.a]) acoes[b.dataset.a](e);
     });
     root.addEventListener('change', e => {
       const c = e.target.dataset.c;
-      if (c === 'fonte') formatar('fonte', e.target.value);
+      if (c === 'musica') { const m = musicas()[+e.target.value]; if (m) { stopEdit(); cur = m.ini; slideAtualMuda(); } }
+      else if (c === 'fonte') formatar('fonte', e.target.value);
       else if (c === 'tamanho') { const v = Math.max(6, Math.min(200, +e.target.value || 18)); formatar('tamanho', v); }
       else if (c === 'cor') formatar('cor', e.target.value);
       else if (c === 'fill') { const o = sel(); if (o) mudar(() => { o.fill = e.target.value.toUpperCase(); }); }
@@ -513,6 +738,7 @@
       ro.disconnect();
     }
 
+    if (musicas().length > 1) aba = 'musicas';      // PPT com várias músicas: abre já na aba de trocar músicas
     ajustar();
     renderAll();
     return { destroy, get sujo() { return sujo; } };

@@ -993,11 +993,12 @@ Regras:
 
     const themeOf = o => o.estilo === 'simples' ? o.simples : o.estilo === 'custom' ? 'custom' : o.tema;
     const custom = o => customBg ? { img: customBg.img, src: customBg.src.slice(-64), escurecer: o.escurecer } : { escurecer: o.escurecer };
-    const allSlides = o => deck.flatMap(it => C.buildSlides(it.song, o, { momento: it.momento }));
+    const allSlides = o => C.buildDeckSlides(deck, o);
 
     function slideHTML(sl, o, small) {
       const tid = themeOf(o), t = C.THEMES[tid];
       const bg = t.solid ? `background:${t.solid}` : `background-image:url(${C.backgroundURL(tid, custom(o), small ? 480 : 960)})`;
+      if (sl.type === 'blank') return `<div class="sl" style="${bg}"></div>`;
       if (sl.type === 'title') {
         const size = sl.title.length > 34 ? 44 : 54;
         return `<div class="sl ${t.shadow ? 'shadow' : ''}" style="${bg}"><div class="t" style="width:88%"><div class="tt" style="font-size:${size * 100 / 960}cqw;color:${t.title}">${esc(sl.title)}</div><div class="rule" style="background:${t.accent}"></div>${sl.sub ? `<div class="st" style="color:${t.text}">${esc(sl.sub)}</div>` : ''}</div></div>`;
@@ -1120,7 +1121,7 @@ Regras:
     const tid = o.estilo === 'simples' ? o.simples : o.estilo === 'custom' ? 'custom' : o.tema;
     const t = C.THEMES[tid];
     const custom = customBg ? { img: customBg.img, src: customBg.src.slice(-64), escurecer: o.escurecer } : { escurecer: o.escurecer };
-    const slides = deck.flatMap(it => C.buildSlides(it.song, o, { momento: it.momento }));
+    const slides = C.buildDeckSlides(deck, o);
     let i = Math.min(start, slides.length - 1);
     const el = document.createElement('div');
     el.className = 'show';
@@ -1128,7 +1129,8 @@ Regras:
     const draw = () => {
       const sl = slides[i];
       let inner;
-      if (sl.type === 'title') {
+      if (sl.type === 'blank') inner = '';
+      else if (sl.type === 'title') {
         const size = sl.title.length > 34 ? 44 : 54;
         inner = `<div class="t" style="width:88%"><div class="tt" style="font-size:${size * 100 / 960}cqw;color:${t.title}">${esc(sl.title)}</div><div class="rule" style="background:${t.accent}"></div>${sl.sub ? `<div class="st" style="color:${t.text}">${esc(sl.sub)}</div>` : ''}</div>`;
       } else {
@@ -2067,6 +2069,24 @@ Regras:
       console.info(`Editor aberto em ${Math.round(performance.now() - t0)} ms`);
       editorAberto = SlideEditorUI.mount(box, {
         deck, nome, toast, ic,
+        // acervo para trocar ou inserir músicas no PPT
+        musicas: {
+          buscar(termo) {
+            const t = norm(termo).trim();
+            const vistos = new Set(), out = [];
+            const add = s => { if (s && s.texto && !vistos.has(s.id)) { vistos.add(s.id); out.push(s); } };
+            if (t) {
+              allSongs().filter(s => norm(s.titulo + ' ' + (s.autor || '')).includes(t)).forEach(add);
+              allSongs().filter(s => norm(s.texto).includes(t)).forEach(add);
+            } else {
+              rep().map(r => getSong(r.id)).forEach(add);           // primeiro as do repertório
+              allSongs().slice().sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR')).forEach(add);
+            }
+            return out.slice(0, 80).map(s => ({ id: s.id, titulo: s.titulo, sub: [s.autor, catOf(s.categoria).nome].filter(Boolean).join(' · ') }));
+          },
+          obter: id => getSong(id),
+          opcoes: () => pptOpts()
+        },
         onClose: () => { editorAberto = null; document.body.classList.remove('e2-mode'); history.length > 1 ? history.back() : go(it ? '#/ppts/' + encodeURIComponent(it.id) : '#/ppts'); },
         onSave: async (d, comoNovo) => {
           const blob = await SlideEditor.toPptx(d, nome);

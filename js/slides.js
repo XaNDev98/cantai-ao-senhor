@@ -226,6 +226,18 @@
     return slides;
   }
 
+  /** Slides vazios entre uma música e outra (pausa na projeção). */
+  const ESPACO = 2;
+  /** Slides de várias músicas em sequência, com ESPACO slides vazios entre elas. */
+  function buildDeckSlides(deck, opts) {
+    const out = [];
+    deck.forEach((it, i) => {
+      if (i > 0) for (let k = 0; k < ESPACO; k++) out.push({ type: 'blank' });
+      out.push(...buildSlides(it.song, opts, { momento: it.momento }));
+    });
+    return out;
+  }
+
   /** Tamanho da letra (pt) para caber na área útil de um slide 13,33 x 7,5 pol. */
   function fitSize(lines, upper) {
     const maxLen = Math.max(8, ...lines.map(l => l.length));
@@ -370,24 +382,23 @@
     const bg = t.solid ? { color: hex(t.solid) } : { data: backgroundURL(opts.tema, opts.custom) };
     const shadow = t.shadow ? { type: 'outer', blur: 8, offset: 2, angle: 90, color: '000000', opacity: 0.6 } : undefined;
 
-    for (const item of deck) {
-      for (const s of buildSlides(item.song, opts, { momento: item.momento })) {
-        const slide = pptx.addSlide();
-        slide.background = bg;
-        if (s.type === 'title') {
-          const size = s.title.length > 34 ? 44 : 54;
-          slide.addText(s.title, { x: 0.8, y: 2.0, w: 11.73, h: 2.2, align: 'center', valign: 'bottom', fontFace: 'Georgia', fontSize: size, bold: true, color: hex(t.title), shadow });
-          slide.addShape(pptx.shapes.LINE, { x: 5.97, y: 4.45, w: 1.4, h: 0, line: { color: hex(t.accent), width: 1.5 } });
-          if (s.sub) slide.addText(s.sub, { x: 0.8, y: 4.65, w: 11.73, h: 0.8, align: 'center', valign: 'top', fontFace: 'Georgia', fontSize: 22, italic: true, color: hex(t.text), shadow });
-        } else {
-          const size = fitSize(s.lines, opts.maiusc);
-          if (s.label) slide.addText(s.label.toUpperCase(), { x: 0.5, y: 0.35, w: 12.33, h: 0.5, align: 'center', fontFace: 'Calibri', fontSize: 14, bold: true, charSpacing: 6, color: hex(t.accent) });
-          slide.addText(s.lines.map((l, i) => ({ text: l, options: { breakLine: i < s.lines.length - 1 } })), {
-            x: 0.6, y: 0.85, w: 12.13, h: 5.75, align: 'center', valign: 'middle',
-            fontFace: 'Calibri', fontSize: size, bold: true, color: hex(t.text), lineSpacingMultiple: 1.08, shadow
-          });
-          if (s.foot) slide.addText(s.foot, { x: 0.5, y: 6.8, w: 12.33, h: 0.4, align: 'center', fontFace: 'Calibri', fontSize: 12, color: hex(t.accent), transparency: 20 });
-        }
+    for (const s of buildDeckSlides(deck, opts)) {
+      const slide = pptx.addSlide();
+      slide.background = bg;
+      if (s.type === 'blank') continue;            // espaço entre músicas: só o fundo
+      if (s.type === 'title') {
+        const size = s.title.length > 34 ? 44 : 54;
+        slide.addText(s.title, { x: 0.8, y: 2.0, w: 11.73, h: 2.2, align: 'center', valign: 'bottom', fontFace: 'Georgia', fontSize: size, bold: true, color: hex(t.title), shadow });
+        slide.addShape(pptx.shapes.LINE, { x: 5.97, y: 4.45, w: 1.4, h: 0, line: { color: hex(t.accent), width: 1.5 } });
+        if (s.sub) slide.addText(s.sub, { x: 0.8, y: 4.65, w: 11.73, h: 0.8, align: 'center', valign: 'top', fontFace: 'Georgia', fontSize: 22, italic: true, color: hex(t.text), shadow });
+      } else {
+        const size = fitSize(s.lines, opts.maiusc);
+        if (s.label) slide.addText(s.label.toUpperCase(), { x: 0.5, y: 0.35, w: 12.33, h: 0.5, align: 'center', fontFace: 'Calibri', fontSize: 14, bold: true, charSpacing: 6, color: hex(t.accent) });
+        slide.addText(s.lines.map((l, i) => ({ text: l, options: { breakLine: i < s.lines.length - 1 } })), {
+          x: 0.6, y: 0.85, w: 12.13, h: 5.75, align: 'center', valign: 'middle',
+          fontFace: 'Calibri', fontSize: size, bold: true, color: hex(t.text), lineSpacingMultiple: 1.08, shadow
+        });
+        if (s.foot) slide.addText(s.foot, { x: 0.5, y: 6.8, w: 12.33, h: 0.4, align: 'center', fontFace: 'Calibri', fontSize: 12, color: hex(t.accent), transparency: 20 });
       }
     }
     const fileName = slug(title || 'slides') + '.pptx';
@@ -401,6 +412,6 @@
   window.Cantai = {
     THEMES, parseSong, normalizeSheet, cleanPasted, stripChords, isLabelLine: t => !!labelOf(String(t || '').trim()), hasChords, firstChord,
     transposeChord, transposeKey, useFlats, isChordLine,
-    buildSlides, fitSize, backgroundURL, makePptx, loadLib, slug
+    buildSlides, buildDeckSlides, ESPACO, fitSize, backgroundURL, makePptx, loadLib, slug
   };
 })();
