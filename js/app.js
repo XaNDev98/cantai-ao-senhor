@@ -231,14 +231,91 @@
   // tema do app: 'escuro' (padrão), 'claro' ou 'auto' (segue o celular)
   const temaMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   const temaAtual = () => { const t = settings().tema || 'escuro'; return t === 'auto' ? (temaMQ && temaMQ.matches ? 'claro' : 'escuro') : t; };
+  /* ---------------- tempo litúrgico (calendário romano, como no Brasil) ---------------- */
+  const diaDe = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const somaDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const difDias = (a, b) => Math.round((a - b) / 864e5);
+  function pascoa(y) {                                   // algoritmo de Meeus/Jones/Butcher
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const n = h + l - 7 * m + 114;
+    return new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1);
+  }
+  // 1º Domingo do Advento: o 4º domingo antes do Natal
+  const inicioAdvento = y => { const natal = new Date(y, 11, 25); return somaDias(natal, -(natal.getDay() || 7) - 21); };
+  /** { tempo, nome, cor: 'roxo'|'rosa'|'verde'|'branco'|'vermelho', semana (Advento) } */
+  function tempoLiturgico(agora = new Date()) {
+    const d = diaDe(agora), y = d.getFullYear(), dom = d.getDay() === 0;
+    const P = pascoa(y), adv = inicioAdvento(y), natal = new Date(y, 11, 25);
+    // no Brasil a Epifania é no domingo entre 2 e 8 de janeiro; o Batismo do Senhor encerra o Natal
+    const jan2 = new Date(y, 0, 2), epif = somaDias(jan2, (7 - jan2.getDay()) % 7);
+    const batismo = somaDias(epif, epif.getDate() >= 7 ? 1 : 7);
+    const dp = difDias(d, P);                            // dias em relação à Páscoa
+    if (d >= adv && d < natal) {
+      const semana = Math.min(4, Math.floor(difDias(d, adv) / 7) + 1);
+      return { tempo: 'advento', nome: 'Advento', semana, domingo: dom, cor: semana === 3 && dom ? 'rosa' : 'roxo' };
+    }
+    if (d >= natal || d <= batismo) return { tempo: 'natal', nome: 'Tempo do Natal', cor: 'branco' };
+    if (dp < -46) return { tempo: 'comum', nome: 'Tempo Comum', cor: 'verde' };
+    if (dp < 0) {
+      if (dp === -7) return { tempo: 'quaresma', nome: 'Domingo de Ramos', cor: 'vermelho' };
+      if (dp === -2) return { tempo: 'triduo', nome: 'Sexta-feira Santa', cor: 'vermelho' };
+      if (dp >= -3) return { tempo: 'triduo', nome: 'Tríduo Pascal', cor: 'branco' };
+      if (dp === -21) return { tempo: 'quaresma', nome: 'Quaresma', cor: 'rosa' };     // Domingo Laetare
+      return { tempo: 'quaresma', nome: 'Quaresma', cor: 'roxo' };
+    }
+    if (dp < 49) return { tempo: 'pascoa', nome: 'Tempo Pascal', cor: 'branco' };
+    if (dp === 49) return { tempo: 'pascoa', nome: 'Pentecostes', cor: 'vermelho' };
+    return { tempo: 'comum', nome: 'Tempo Comum', cor: 'verde' };
+  }
+  // cor da barra do navegador em cada tempo (escuro / claro)
+  const LIT_BARRA = {
+    roxo: ['#120b22', '#f3eef7'], rosa: ['#1c0d1b', '#f8eef2'], verde: ['#08170f', '#eef4ee'],
+    vermelho: ['#1a080c', '#f7eeee'], branco: ['#15120b', '#f5f1e8']
+  };
+
   function aplicarTema() {
-    const t = temaAtual();
-    document.documentElement.dataset.tema = t;
+    const t = temaAtual(), html = document.documentElement;
+    html.dataset.tema = t;
+    // cores do app seguem o tempo litúrgico (pode desligar em Mais › Aparência)
+    const cor = settings().litCores !== false ? tempoLiturgico().cor : null;
+    if (cor) html.dataset.lit = cor; else delete html.dataset.lit;
     const m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.content = t === 'claro' ? '#f5f1e8' : '#0a1428';
+    if (m) m.content = cor ? LIT_BARRA[cor][t === 'claro' ? 1 : 0] : t === 'claro' ? '#f5f1e8' : '#0a1428';
   }
   aplicarTema();
   if (temaMQ) (temaMQ.addEventListener ? temaMQ.addEventListener('change', aplicarTema) : temaMQ.addListener(aplicarTema));
+  // o app pode ficar aberto de um dia para o outro: confere o tempo litúrgico ao voltar
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) aplicarTema(); });
+
+  /** Coroa do Advento: acende uma vela a cada domingo (3ª vela rosa, do Gaudete). */
+  function coroaAdvento() {
+    const lt = tempoLiturgico();
+    if (lt.tempo !== 'advento') return '';
+    const n = lt.semana;
+    const ord = ['1º', '2º', '3º', '4º'][n - 1];
+    const legenda = lt.domingo ? `${ord} Domingo do Advento` : `${n}ª semana do Advento`;
+    const cores = ['roxa', 'roxa', 'rosa', 'roxa'];
+    const velas = cores.map((c, i) => {
+      const x = 17 + i * 26, acesa = i < n;
+      return `<g class="vela ${c}${acesa ? ' acesa' : ''}">
+        ${acesa ? `<circle class="halo" cx="${x + 6}" cy="22" r="13"/>` : ''}
+        <rect class="corpo" x="${x}" y="32" width="12" height="44" rx="2"/>
+        <rect class="brilho" x="${x + 2}" y="34" width="2.5" height="40" rx="1"/>
+        <path class="pavio" d="M${x + 6} 32v-4"/>
+        ${acesa ? `<path class="chama" style="animation-delay:-${(i * 0.37).toFixed(2)}s" d="M${x + 6} 11C${x + 10} 16 ${x + 11} 20 ${x + 9.4} 23.6A3.8 3.8 0 0 1 ${x + 2.6} 23.6C${x + 1} 20 ${x + 2} 16 ${x + 6} 11z"/>` : ''}
+      </g>`;
+    }).join('');
+    return `<div class="advento" role="img" aria-label="Coroa do Advento: ${n} ${n === 1 ? 'vela acesa' : 'velas acesas'} de 4 · ${legenda}">
+      <svg viewBox="0 0 120 92" aria-hidden="true">${velas}
+        <ellipse class="coroa" cx="60" cy="80" rx="56" ry="9"/>
+        <g class="folhas">${[8, 20, 33, 46, 60, 74, 87, 100, 112].map((x, i) => `<ellipse cx="${x}" cy="${79 + (i % 2) * 3}" rx="9" ry="3.6" transform="rotate(${i % 2 ? 14 : -14} ${x} ${79 + (i % 2) * 3})"/>`).join('')}</g>
+        <g class="bagas">${[14, 40, 66, 92, 106].map((x, i) => `<circle cx="${x}" cy="${84 - (i % 2) * 4}" r="2"/>`).join('')}</g>
+      </svg>
+      <small>${legenda}</small>
+    </div>`;
+  }
 
   const DEFAULT_OPTS = { estilo: 'fundo', tema: 'noite', simples: 'preto', linhas: 4, titulo: true, repetir: true, maiusc: false, rodape: true, rotulo: true, escurecer: 0.5 };
   const pptOpts = () => Object.assign({}, DEFAULT_OPTS, store.get('pptOpts', {}));
@@ -338,6 +415,7 @@
         <div class="hero-art photo" role="img" aria-label="Interior da Catedral Nossa Senhora dos Prazeres"></div>
         <button class="ib hero-tema" data-act="tema" aria-label="${temaAtual() === 'claro' ? 'Usar tema escuro' : 'Usar tema claro'}">${ic(temaAtual() === 'claro' ? 'moon' : 'sun')}</button>
         <a class="ib hero-gear" href="#/mais" aria-label="Configurações">${ic('gear')}</a>
+        ${coroaAdvento()}
         <div class="hero-in">
           <h1 class="brand"><span>Cantai ao</span><em>Senhor</em></h1>
           <div class="divider"><svg viewBox="0 0 12 16"><path fill="currentColor" d="M5.2 0h1.6v16H5.2zM1.5 4.2h9v1.5h-9z"/></svg></div>
@@ -2301,6 +2379,8 @@ Regras:
         ${[['claro', 'sun', 'Claro'], ['escuro', 'moon', 'Escuro'], ['auto', 'gear', 'Automático']].map(([k, i, l]) =>
           `<button data-tema="${k}" role="radio" aria-checked="${(settings().tema || 'escuro') === k}" class="${(settings().tema || 'escuro') === k ? 'on' : ''}">${ic(i, 'sm')}${l}</button>`).join('')}
       </div>
+      <label class="tg lit-tg"><span>Cores do tempo litúrgico<small>Hoje: ${esc(tempoLiturgico().nome)} · ${esc(tempoLiturgico().cor)}</small></span>
+        <span class="switch"><input type="checkbox" data-act="litcores" ${settings().litCores !== false ? 'checked' : ''}><span></span></span></label>
       <div class="sec-title">Backup</div>
       <div class="menu">
         <button data-act="export">${ic('download')}<span>Exportar minhas músicas<small>Arquivo .json para guardar ou enviar a outro aparelho</small></span></button>
@@ -2315,6 +2395,7 @@ Regras:
       </div>`,
       after(el) {
         $$('[data-tema]', el).forEach(b => b.onclick = () => { setSettings({ tema: b.dataset.tema }); aplicarTema(); render(); });
+        $('[data-act="litcores"]', el).onchange = e => { setSettings({ litCores: e.target.checked }); aplicarTema(); };
         $('[data-act="export"]', el).onclick = () => {
           const list = userSongs();
           if (!list.length) return toast('Você ainda não cadastrou músicas');

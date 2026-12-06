@@ -813,3 +813,62 @@ html[data-tema="claro"] .hero-gear, html[data-tema="claro"] .hero-tema { color: 
 @media (min-width: 1060px) {
   html[data-tema="claro"] #app { box-shadow: 0 0 0 1px var(--line-soft), 0 30px 80px rgba(60, 45, 20, .14); }
 }
+
+/* ---------- cores do tempo litúrgico ----------
+ * <html data-lit="roxo|rosa|verde|branco|vermelho">, calculado em app.js (tempoLiturgico). */
+html[data-lit="roxo"] { --lit: #9b6fd6; }
+html[data-lit="rosa"] { --lit: #e48aac; }
+html[data-lit="verde"] { --lit: #4fae6a; }
+html[data-lit="vermelho"] { --lit: #d4504a; }
+html[data-lit="branco"] { --lit: #c99a4f; }
+/* escuro: fundo tingido com a cor do tempo */
+html[data-lit="roxo"]:not([data-tema="claro"]) { --bg: #120b22; --bg-2: #1a1030; --bg-3: #261845; --lit-rgb: 18, 11, 34; --lit-deep: #0b0616; --lit-deep-rgb: 11, 6, 22; --lit-glow: #34195c; }
+html[data-lit="rosa"]:not([data-tema="claro"]) { --bg: #1c0d1b; --bg-2: #261226; --bg-3: #351a35; --lit-rgb: 28, 13, 27; --lit-deep: #120610; --lit-deep-rgb: 18, 6, 16; --lit-glow: #5a2048; }
+html[data-lit="verde"]:not([data-tema="claro"]) { --bg: #08170f; --bg-2: #0d2117; --bg-3: #143021; --lit-rgb: 8, 23, 15; --lit-deep: #04100a; --lit-deep-rgb: 4, 16, 10; --lit-glow: #154632; }
+html[data-lit="vermelho"]:not([data-tema="claro"]) { --bg: #1a080c; --bg-2: #240c12; --bg-3: #34121a; --lit-rgb: 26, 8, 12; --lit-deep: #120407; --lit-deep-rgb: 18, 4, 7; --lit-glow: #5a1420; }
+html[data-lit="branco"]:not([data-tema="claro"]) { --bg: #15120b; --bg-2: #1d1910; --bg-3: #2a2416; --lit-rgb: 21, 18, 11; --lit-deep: #0c0a06; --lit-deep-rgb: 12, 10, 6; --lit-glow: #43361a; }
+html[data-lit]:not([data-tema="claro"]) body { background: var(--bg); }
+@media (min-width: 560px) {
+  html[data-lit]:not([data-tema="claro"]) body { background: radial-gradient(1200px 700px at 50% -10%, var(--lit-glow) 0, var(--lit-deep) 70%) fixed; }
+}
+html[data-lit]:not([data-tema="claro"]) .tabbar { background: rgba(var(--lit-deep-rgb), .86); }
+html[data-lit]:not([data-tema="claro"]) .topbar { background: rgba(var(--lit-rgb), .88); }
+html[data-lit]:not([data-tema="claro"]) .hero-art.photo { background-color: var(--lit-deep); }
+html[data-lit]:not([data-tema="claro"]) .hero-art.photo::after { background: linear-gradient(180deg, rgba(var(--lit-deep-rgb), .35) 0, rgba(var(--lit-deep-rgb), 0) 18%, rgba(var(--lit-deep-rgb), .1) 38%, rgba(var(--lit-deep-rgb), .78) 60%, var(--lit-deep) 92%); }
+html[data-lit]:not([data-tema="claro"]) .search-pill .go { background: var(--bg-3); }
+html[data-lit]:not([data-tema="claro"]) .song-hero::after { background: linear-gradient(180deg, rgba(var(--lit-rgb), .1) 30%, rgba(var(--lit-rgb), .92)); }
+html[data-lit]:not([data-tema="claro"]) .paper.dark { background: var(--bg-2); }
+html[data-lit]:not([data-tema="claro"]) .export-bar .btn.share { background: var(--bg-3); }
+/* claro: só um leve tom da cor do tempo (no branco fica o creme de sempre) */
+html[data-tema="claro"][data-lit="roxo"] { --bg: #f3eef7; --bg-2: #ebe3f2; --bg-3: #ddd0ea; --lit-rgb: 243, 238, 247; --lit-l: #fbf8fe; }
+html[data-tema="claro"][data-lit="rosa"] { --bg: #f8eef2; --bg-2: #f2e2e9; --bg-3: #e8cfd9; --lit-rgb: 248, 238, 242; --lit-l: #fef8fb; }
+html[data-tema="claro"][data-lit="verde"] { --bg: #eef4ee; --bg-2: #e3ede4; --bg-3: #d2e3d5; --lit-rgb: 238, 244, 238; --lit-l: #f9fcf9; }
+html[data-tema="claro"][data-lit="vermelho"] { --bg: #f7eeee; --bg-2: #f0e2e2; --bg-3: #e6cfcf; --lit-rgb: 247, 238, 238; --lit-l: #fdf8f8; }
+@media (min-width: 560px) {
+  html[data-tema="claro"][data-lit]:not([data-lit="branco"]) body { background: radial-gradient(1200px 700px at 50% -10%, var(--lit-l) 0, var(--bg-3) 70%) fixed; }
+}
+html[data-tema="claro"][data-lit]:not([data-lit="branco"]) .topbar { background: rgba(var(--lit-rgb), .9); }
+/* a marquinha da aba ativa mostra a cor do tempo */
+html[data-lit] .tabbar a.on::before { background: var(--lit); }
+.lit-tg { margin: 8px 16px 0; padding: 10px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--line-soft); color: var(--text); }
+.lit-tg small { color: var(--muted); }
+
+/* ---------- coroa do Advento (canto superior direito do início) ---------- */
+.advento { position: absolute; z-index: 2; top: calc(60px + var(--safe-t)); right: 12px; width: 112px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px 7px; border-radius: 16px; background: rgba(8, 4, 16, .42); border: 1px solid rgba(214, 178, 110, .28); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.advento svg { width: 96px; height: auto; display: block; overflow: visible; }
+.advento small { font: 600 10px/1.2 var(--sans); letter-spacing: .04em; color: #f0d9a4; text-align: center; }
+.advento .corpo { fill: #5b2f8c; }
+.advento .rosa .corpo { fill: #d7779c; }
+.advento .brilho { fill: #fff; opacity: .16; }
+.advento .vela:not(.acesa) .corpo { filter: saturate(.75) brightness(.8); }
+.advento .pavio { stroke: #2a1d10; stroke-width: 1.4; stroke-linecap: round; }
+.advento .acesa .pavio { stroke: #3a2610; }
+.advento .chama { fill: #ffd36b; stroke: #ff9a2e; stroke-width: .8; transform-box: fill-box; transform-origin: 50% 100%; animation: chama 1.6s ease-in-out infinite alternate; filter: drop-shadow(0 0 3px rgba(255, 190, 80, .9)); }
+.advento .halo { fill: rgba(255, 200, 90, .22); filter: blur(3px); }
+.advento .coroa { fill: #1f4d2c; }
+.advento .folhas ellipse { fill: #2f6d3c; }
+.advento .folhas ellipse:nth-child(odd) { fill: #3e8a4c; }
+.advento .bagas circle { fill: #c8423b; }
+@keyframes chama { 0% { transform: scale(1, 1) rotate(-2deg); } 50% { transform: scale(.94, 1.06) rotate(1.5deg); } 100% { transform: scale(1.04, .95) rotate(-1deg); } }
+@media (prefers-reduced-motion: reduce) { .advento .chama { animation: none; } }
+@media (min-width: 560px) { .advento { right: 16px; width: 124px; } .advento svg { width: 106px; } }
