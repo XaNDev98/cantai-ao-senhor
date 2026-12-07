@@ -897,3 +897,11 @@ html[data-tema="claro"] .cifra-rail { background: rgba(168, 116, 31, .16); }
 .auto-rol.rolando .ar-play { background: var(--gold-2); }
 .auto-rol .ar-vel { min-width: 18px; text-align: center; font-weight: 700; font-size: 14px; color: var(--gold-2); }
 html[data-tema="claro"] .auto-rol { background: rgba(255, 252, 246, .95); box-shadow: 0 8px 24px rgba(60, 45, 20, .18); }
+/* orações eucarísticas: baixar do site */
+.oe-p { margin: 0; font-size: 14px; line-height: 1.5; color: #3c4356; }
+.oe-p a { color: #8a6420; text-decoration: underline; }
+.oe-manual { margin-top: 2px; font-size: 14px; }
+.oe-manual summary { cursor: pointer; color: var(--paper-muted); font-size: 13px; padding: 4px 0; }
+.oe-manual[open] { display: grid; gap: 8px; }
+.oe-manual ol { margin: 4px 0 0; }
+.oe-again { margin-left: auto; flex: none; color: var(--gold-2); font-weight: 600; font-size: 13px; text-decoration: underline; }

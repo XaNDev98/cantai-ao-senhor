@@ -1516,6 +1516,57 @@ Regras:
     toast(`${oe.nome} salva (${oeCount()} de ${ORACOES.length})`);
     render();
   }
+  /**
+   * Baixa as 14 orações do site (gratuito) direto para este aparelho: a página é lida
+   * pelo r.jina.ai (o navegador não lê o site direto por causa do CORS). No site cada
+   * oração fica num bloco com o mesmo código do app (#I, #DC-II…), uma linha por <p>
+   * e um <p> vazio entre as estrofes. O texto fica só no aparelho, como no copiar e colar.
+   */
+  let oeBaixando = null, oeAutoTentado = false;
+  function baixarOracoes() {
+    if (oeBaixando) return oeBaixando;
+    oeBaixando = (async () => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 45000);
+      let html;
+      try {
+        const r = await fetch(READER + OE_SITE, { headers: { 'X-Return-Format': 'html' }, signal: ctl.signal });
+        if (!r.ok) throw new Error('O site não respondeu (erro ' + r.status + ').');
+        html = await r.text();
+      } catch (e) {
+        throw new Error(e.name === 'AbortError' ? 'O site demorou demais para responder. Tente de novo.' : navigator.onLine === false ? 'Sem internet. Conecte o aparelho e tente de novo.' : 'Não consegui abrir o site das orações.');
+      } finally { clearTimeout(timer); }
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      let n = 0;
+      for (const o of ORACOES) {
+        const sec = doc.getElementById(o.id);
+        const box = sec && (sec.querySelector('.content, [id^="content"]') || sec);
+        if (!box) continue;
+        box.querySelectorAll('script, style, #header, [id^="rightmenu"]').forEach(x => x.remove());
+        box.querySelectorAll('br').forEach(br => br.replaceWith('\u0001'));
+        const linha = el => el.textContent.replace(/\s+/g, ' ').trim().replace(/\s*\u0001\s*/g, '\n');
+        const blocos = [...box.children];
+        const txt = blocos.length > 5 ? blocos.map(linha).join('\n') : linha(box);
+        if (saveOE(o.id, txt.replace(/\n{3,}/g, '\n\n'))) n++;
+      }
+      if (!n) throw new Error('O site mudou e não consegui separar as orações. Use o copiar e colar.');
+      return n;
+    })().finally(() => { oeBaixando = null; });
+    return oeBaixando;
+  }
+  async function baixarOracoesUI(btn) {
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Baixando as orações…'; }
+    try {
+      const n = await baixarOracoes();
+      toast(`${n} ${n === 1 ? 'oração salva' : 'orações salvas'} neste aparelho`);
+      render();
+    } catch (e) {
+      toast(e.message);
+      if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
+    }
+  }
+
   /** Arquivo .json { oracoes: { "I": "texto", "DC-II": "texto", ... } } guardado no aparelho. */
   function importOEData(raw) {
     let data;
@@ -1580,19 +1631,22 @@ Regras:
         tab: '',
         html: `${topbar('Orações Eucarísticas')}
         ${n < ORACOES.length ? `<div class="oe-get">
-          <b>${n ? `${n} de ${ORACOES.length} salvas no app` : 'Traga as orações para o app'}</b>
-          <ol>
-            <li>Abra uma oração no site (botão abaixo) e copie o texto dela.</li>
-            <li>Volte aqui e toque em <em>Colar oração copiada</em>: o app reconhece qual é e guarda.</li>
-          </ol>
-          <div class="oe-btns">
-            <a class="btn small" href="${OE_SITE}" target="_blank" rel="noopener">${ic('search', 'sm')} Abrir o site</a>
-            ${canClip ? `<button class="btn small gold" data-act="oepaste">${ic('paste', 'sm')} Colar oração copiada</button>` : ''}
-          </div>
-          <label class="btn small block oe-file">${ic('upload', 'sm')} Importar arquivo de orações<input type="file" hidden data-act="oefile"></label>
-          ${canClip ? `<button class="btn small block oe-file" data-act="oepastefile">${ic('paste', 'sm')} Colar conteúdo do arquivo</button>` : ''}
-          <small>Feito uma vez, a oração fica no seu aparelho e abre aqui, limpa e sem internet.</small>
-        </div>` : `<div class="oe-ok">${ic('check', 'sm')} As ${ORACOES.length} orações estão salvas neste aparelho.</div>`}
+          <b>${n ? `${n} de ${ORACOES.length} salvas neste aparelho` : 'Baixe as orações para este aparelho'}</b>
+          <p class="oe-p">O app busca as ${ORACOES.length} orações no site gratuito <a href="${OE_SITE}" target="_blank" rel="noopener">Católico Orante</a> e guarda aqui. Precisa de internet só desta vez; depois abrem sem internet.</p>
+          <button class="btn gold block" data-act="oebaixar">${ic('download', 'sm')} Baixar as ${ORACOES.length} orações</button>
+          <details class="oe-manual"><summary>Outras formas (copiar e colar ou arquivo)</summary>
+            <ol>
+              <li>Abra uma oração no site (botão abaixo) e copie o texto dela.</li>
+              <li>Volte aqui e toque em <em>Colar oração copiada</em>: o app reconhece qual é e guarda.</li>
+            </ol>
+            <div class="oe-btns">
+              <a class="btn small" href="${OE_SITE}" target="_blank" rel="noopener">${ic('search', 'sm')} Abrir o site</a>
+              ${canClip ? `<button class="btn small gold" data-act="oepaste">${ic('paste', 'sm')} Colar oração copiada</button>` : ''}
+            </div>
+            <label class="btn small block oe-file">${ic('upload', 'sm')} Importar arquivo de orações<input type="file" hidden data-act="oefile"></label>
+            ${canClip ? `<button class="btn small block oe-file" data-act="oepastefile">${ic('paste', 'sm')} Colar conteúdo do arquivo</button>` : ''}
+          </details>
+        </div>` : `<div class="oe-ok">${ic('check', 'sm')} As ${ORACOES.length} orações estão salvas neste aparelho. <button data-act="oebaixar" class="oe-again">Baixar de novo</button></div>`}
         ${n ? `<div class="oe-share">
           <b>Levar para outro aparelho</b>
           <small>Gere o arquivo aqui e abra no tablet ou celular em <em>Importar arquivo de orações</em>.</small>
@@ -1606,6 +1660,10 @@ Regras:
           <span class="body"><b>${esc(o.nome)}</b><span class="sub">${ok ? 'Salva no app' : esc(o.sub || 'Ainda não salva')}</span></span>${ic('chev', 'sm chev')}</a></li>`;
         }).join('')}</ul>`,
         after(el) {
+          const dl = $('[data-act="oebaixar"]', el);
+          if (dl) dl.onclick = () => baixarOracoesUI(dl);
+          // aparelho novo (ex.: tablet) sem nenhuma oração: já baixa sozinho ao abrir
+          if (!n && dl && navigator.onLine !== false && !oeAutoTentado) { oeAutoTentado = true; baixarOracoesUI(dl); }
           const b = $('[data-act="oepaste"]', el); if (b) b.onclick = () => pasteOE(null);
           $$('[data-act="oefile"]', el).forEach(f => f.onchange = e => importOEFile(e.target.files[0]));
           const pf = $('[data-act="oepastefile"]', el); if (pf) pf.onclick = pasteOEFile;
@@ -1638,6 +1696,7 @@ Regras:
       html: `${topbar(oe.nome)}
       <div class="oe-get">
         <b>${txt ? 'Substituir o texto desta oração' : 'Esta oração ainda não está no app'}</b>
+        ${txt ? '' : `<button class="btn gold block" data-act="oebaixar" style="margin:10px 0 4px">${ic('download', 'sm')} Baixar as ${ORACOES.length} orações do site</button><small>Ou faça à mão:</small>`}
         <ol>
           <li>Toque em <em>Abrir esta oração</em>, selecione o texto e copie.</li>
           <li>Volte e toque em <em>Colar</em> (ou cole no campo abaixo e salve).</li>
@@ -1654,6 +1713,8 @@ Regras:
       </form>
       ${nav}`,
       after(el) {
+        const dl = $('[data-act="oebaixar"]', el);
+        if (dl) dl.onclick = () => baixarOracoesUI(dl);
         const b = $('[data-act="oepaste"]', el);
         if (b) b.onclick = () => pasteOE(oe.id).then(() => { if (oeText(oe.id)) go('#/oracoes/' + oe.id, true); });
         const f = $('#f', el);
