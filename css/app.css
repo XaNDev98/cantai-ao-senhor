@@ -886,3 +886,14 @@ html[data-tema="claro"] .cifra-rail { background: rgba(168, 116, 31, .16); }
 .cstrip::-webkit-scrollbar { display: block; height: 6px; }
 .cstrip::-webkit-scrollbar-thumb { background: var(--gold); border-radius: 3px; }
 .cstrip::-webkit-scrollbar-track { background: rgba(214, 178, 110, .12); border-radius: 3px; margin: 0 16px; }
+/* rolagem automática da cifra */
+.auto-rol { position: fixed; z-index: 26; right: 26px; bottom: calc(var(--tabbar-h) + var(--safe-b) + 14px); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(var(--lit-deep-rgb, 7, 13, 28), .92); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .2s, transform .2s; }
+.auto-rol.on { opacity: 1; pointer-events: auto; transform: none; }
+.auto-rol button { height: 38px; min-width: 38px; padding: 0 8px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--text); font-weight: 600; font-size: 13.5px; }
+.auto-rol button:disabled { opacity: .3; cursor: default; }
+.auto-rol button:not(:disabled):active { background: rgba(255, 255, 255, .08); }
+.auto-rol .ar-play { padding: 0 14px 0 11px; background: var(--gold); color: #1a1406; }
+.auto-rol .ar-play .i { color: #1a1406; }
+.auto-rol.rolando .ar-play { background: var(--gold-2); }
+.auto-rol .ar-vel { min-width: 18px; text-align: center; font-weight: 700; font-size: 14px; color: var(--gold-2); }
+html[data-tema="claro"] .auto-rol { background: rgba(255, 252, 246, .95); box-shadow: 0 8px 24px rgba(60, 45, 20, .18); }

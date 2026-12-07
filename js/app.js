@@ -41,6 +41,7 @@
     share: '<path d="M12 15V3.5M7.5 8 12 3.5 16.5 8"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>',
     download: '<path d="M12 4v11.5M7.5 11 12 15.5 16.5 11"/><path d="M5 20h14"/>',
     play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+    pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
     trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
     edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
     up: '<path d="m6 15 6-6 6 6"/>',
@@ -916,9 +917,15 @@ Regras:
       raf = 0;
       if (!el.isConnected) return desligar();
       const m = medir();
+      if (m) auto.style.right = Math.max(26, innerWidth - m.r.right + 12) + 'px';   // alinhado à folha
       // só aparece quando a cifra é maior que a tela e está à vista
-      if (!m || m.fim - m.ini < 40 || m.r.bottom < 80 || m.r.top > innerHeight - tabbar() - 40) { rail.classList.remove('on'); return; }
-      rail.classList.add('on');
+      if (!m || m.fim - m.ini < 40 || m.r.bottom < 80 || m.r.top > innerHeight - tabbar() - 40) {
+        rail.classList.remove('on');
+        // o botão de rolar aparece já quando a cifra começa a surgir na tela
+        auto.classList.toggle('on', !!m && m.fim - m.ini >= 40 && (rolando || m.r.top < innerHeight - tabbar() + 400));
+        return;
+      }
+      rail.classList.add('on'); auto.classList.add('on');
       rail.style.left = Math.min(innerWidth - 14, m.r.right + 4) + 'px';
       const h = rail.clientHeight, th = Math.max(48, Math.min(h, h * m.visivel / m.r.height));
       const p = Math.min(1, Math.max(0, (scrollY - m.ini) / (m.fim - m.ini)));
@@ -945,9 +952,74 @@ Regras:
       const solta = () => { rail.classList.remove('arrastando'); rail.removeEventListener('pointermove', ir); rail.removeEventListener('pointerup', solta); rail.removeEventListener('pointercancel', solta); };
       rail.addEventListener('pointermove', ir); rail.addEventListener('pointerup', solta); rail.addEventListener('pointercancel', solta);
     });
+
+    /* rolagem automática: a cifra sobe sozinha, bem devagar, para acompanhar quem toca */
+    const VEL_MAX = 10;
+    const pxPorSeg = v => 4 + v * 5;                // 1 = 9 px/s (bem lento) … 10 = 54 px/s
+    let vel = Math.min(VEL_MAX, Math.max(1, settings().autoVel || 3));
+    let rolando = false, anim = 0, ultimo = 0, pos = 0, posto = 0, tela = null, alvo = null;
+    const auto = document.createElement('div');
+    auto.className = 'auto-rol';
+    auto.setAttribute('role', 'group');
+    auto.setAttribute('aria-label', 'Rolagem automática da cifra');
+    $$('.auto-rol').forEach(x => x.remove());
+    document.body.appendChild(auto);
+    function desenharAuto() {
+      auto.classList.toggle('rolando', rolando);
+      auto.innerHTML = `<button data-r="play" class="ar-play" aria-label="${rolando ? 'Parar a rolagem' : 'Rolar a cifra sozinha'}">${ic(rolando ? 'pause' : 'play', 'sm')}<span>${rolando ? 'Parar' : 'Rolar'}</span></button>
+        <button data-r="-1" aria-label="Mais devagar" ${vel <= 1 ? 'disabled' : ''}>${ic('minus', 'sm')}</button>
+        <span class="ar-vel" aria-live="polite" title="Velocidade">${vel}</span>
+        <button data-r="1" aria-label="Mais rápido" ${vel >= VEL_MAX ? 'disabled' : ''}>${ic('plus', 'sm')}</button>`;
+    }
+    function passo(t) {
+      if (!rolando) return;
+      if (!el.isConnected) { desligar(); return; }
+      const dt = ultimo ? Math.min(250, t - ultimo) : 16;
+      ultimo = t;
+      if (Math.abs(scrollY - posto) > 3) { pos = scrollY; alvo = null; }   // a pessoa rolou com o dedo: segue dali
+      if (alvo != null) {                        // primeiro desliza até o começo da cifra
+        pos += (alvo - pos) * Math.min(1, dt / 180);
+        if (alvo - pos < 1) { pos = alvo; alvo = null; }
+      } else pos += pxPorSeg(vel) * dt / 1000;
+      scrollTo(0, pos); posto = scrollY;
+      const m = medir();
+      const fimPagina = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+      if (!m || scrollY >= m.fim - 1 || fimPagina) { parar(); return; }   // chegou ao fim da cifra
+      anim = requestAnimationFrame(passo);
+    }
+    async function iniciar() {
+      const m = medir();
+      if (!m) return;
+      rolando = true; desenharAuto();
+      pos = posto = scrollY; ultimo = 0;
+      alvo = scrollY < m.ini - 4 ? m.ini : null;   // começa do topo da cifra se ela ainda está mais abaixo
+      try { if (navigator.wakeLock) tela = await navigator.wakeLock.request('screen'); } catch { /* sem bloqueio de tela */ }
+      anim = requestAnimationFrame(passo);
+    }
+    function parar() {
+      rolando = false; cancelAnimationFrame(anim);
+      if (tela) { tela.release().catch(() => {}); tela = null; }
+      if (auto.isConnected) desenharAuto();
+    }
+    auto.addEventListener('click', e => {
+      const b = e.target.closest('[data-r]');
+      if (!b || b.disabled) return;
+      if (b.dataset.r === 'play') { rolando ? parar() : iniciar(); return; }
+      vel = Math.min(VEL_MAX, Math.max(1, vel + Number(b.dataset.r)));
+      setSettings({ autoVel: vel });
+      desenharAuto();
+    });
+    desenharAuto();
+    const vis = () => { if (document.hidden) parar(); };
+
     // saiu da tela da música: tira a barra
     const trocou = () => { if (!el.isConnected) desligar(); };
-    function desligar() { removeEventListener('scroll', pedir); removeEventListener('resize', pedir); removeEventListener('hashchange', trocou); rail.remove(); }
+    function desligar() {
+      parar();
+      removeEventListener('scroll', pedir); removeEventListener('resize', pedir); removeEventListener('hashchange', trocou); document.removeEventListener('visibilitychange', vis);
+      rail.remove(); auto.remove();
+    }
+    document.addEventListener('visibilitychange', vis);
     addEventListener('scroll', pedir, { passive: true });
     addEventListener('resize', pedir);
     addEventListener('hashchange', trocou);
