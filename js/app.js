@@ -887,6 +887,74 @@ Regras:
     }
   }
 
+  /**
+   * Barra de rolagem da cifra: fica ao lado da folha, mostra onde você está na música
+   * e pode ser arrastada (no celular a barra do navegador some e é fina demais).
+   */
+  function barraRolagem(el, folha) {                // el: área da música (sai da página ao trocar de tela)
+    const rail = document.createElement('div');
+    rail.className = 'cifra-rail';
+    rail.innerHTML = '<div class="cifra-thumb"></div>';
+    rail.setAttribute('role', 'scrollbar');
+    rail.setAttribute('aria-label', 'Rolar a cifra');
+    rail.setAttribute('aria-orientation', 'vertical');
+    // fica no <body>: dentro da tela, a animação de entrada (transform) tiraria o position:fixed
+    $$('.cifra-rail').forEach(x => x.remove());      // a tela foi redesenhada: fica só a barra nova
+    document.body.appendChild(rail);
+    const thumb = rail.firstChild;
+    const tabbar = () => ($('.tabbar') || { offsetHeight: 0 }).offsetHeight;
+    let g = null, raf = 0;
+    // faixa de rolagem da página que corresponde à folha da cifra
+    function medir() {
+      const p = folha();
+      if (!p || !p.isConnected) return null;
+      const r = p.getBoundingClientRect();
+      const ini = r.top + scrollY - 16, fim = r.bottom + scrollY - innerHeight + tabbar() + 16;
+      return { r, ini, fim, visivel: innerHeight - tabbar() - 32 };
+    }
+    function atualizar() {
+      raf = 0;
+      if (!el.isConnected) return desligar();
+      const m = medir();
+      // só aparece quando a cifra é maior que a tela e está à vista
+      if (!m || m.fim - m.ini < 40 || m.r.bottom < 80 || m.r.top > innerHeight - tabbar() - 40) { rail.classList.remove('on'); return; }
+      rail.classList.add('on');
+      rail.style.left = Math.min(innerWidth - 14, m.r.right + 4) + 'px';
+      const h = rail.clientHeight, th = Math.max(48, Math.min(h, h * m.visivel / m.r.height));
+      const p = Math.min(1, Math.max(0, (scrollY - m.ini) / (m.fim - m.ini)));
+      g = { m, h, th };
+      thumb.style.height = th + 'px';
+      thumb.style.transform = `translateY(${p * (h - th)}px)`;
+      rail.setAttribute('aria-valuenow', Math.round(p * 100));
+    }
+    const pedir = () => { if (!raf) raf = requestAnimationFrame(atualizar); };
+    // arrastar o marcador (ou tocar no trilho para pular até aquele ponto)
+    rail.addEventListener('pointerdown', e => {
+      if (!g) return;
+      e.preventDefault();
+      const topo = rail.getBoundingClientRect().top;
+      const tr = thumb.getBoundingClientRect();
+      const pega = e.target === thumb ? e.clientY - tr.top : g.th / 2;
+      rail.classList.add('arrastando');
+      try { rail.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ }
+      const ir = ev => {
+        const p = Math.min(1, Math.max(0, (ev.clientY - topo - pega) / (g.h - g.th)));
+        scrollTo(0, g.m.ini + p * (g.m.fim - g.m.ini));
+      };
+      ir(e);
+      const solta = () => { rail.classList.remove('arrastando'); rail.removeEventListener('pointermove', ir); rail.removeEventListener('pointerup', solta); rail.removeEventListener('pointercancel', solta); };
+      rail.addEventListener('pointermove', ir); rail.addEventListener('pointerup', solta); rail.addEventListener('pointercancel', solta);
+    });
+    // saiu da tela da música: tira a barra
+    const trocou = () => { if (!el.isConnected) desligar(); };
+    function desligar() { removeEventListener('scroll', pedir); removeEventListener('resize', pedir); removeEventListener('hashchange', trocou); rail.remove(); }
+    addEventListener('scroll', pedir, { passive: true });
+    addEventListener('resize', pedir);
+    addEventListener('hashchange', trocou);
+    setTimeout(pedir, 320);                       // depois da animação de entrada da tela
+    return { atualizar: pedir };
+  }
+
   views.musica = ([id], q) => {
     const s = getSong(id);
     if (!s && String(id).startsWith('web-')) {
@@ -977,8 +1045,9 @@ Regras:
           const strip = $('[data-cstrip]', wrap);
           if (strip) fillChordStrip(strip, songChords(s, st));
         };
-        const refresh = () => { wrap.innerHTML = body(); bind(); };
+        const refresh = () => { wrap.innerHTML = body(); bind(); trilho.atualizar(); };
         bind();
+        const trilho = barraRolagem(wrap, () => $('.paper', wrap));
         $('[data-act="rep"]', el).onclick = () => addToRep(s);
         $('[data-act="show"]', el).onclick = () => openShow([{ song: s }]);
         $('[data-act="share"]', el).onclick = () => shareText(s, mode, st);
