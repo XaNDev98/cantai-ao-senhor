@@ -905,3 +905,19 @@ html[data-tema="claro"] .auto-rol { background: rgba(255, 252, 246, .95); box-sh
 .oe-manual[open] { display: grid; gap: 8px; }
 .oe-manual ol { margin: 4px 0 0; }
 .oe-again { margin-left: auto; flex: none; color: var(--gold-2); font-weight: 600; font-size: 13px; text-decoration: underline; }
+
+/* ---------- Instrução Geral do Missal Romano ---------- */
+.igmr-text .igmr-cap { display: block; font: 600 .62em/1.3 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--paper-muted); margin-bottom: .45em; }
+.igmr-text h3 { margin: 0 0 1em; font: 600 1.3em/1.2 var(--serif); color: var(--paper-chord); }
+.igmr-text h4 { margin: 1.5em 0 .7em; font: 700 .72em/1.35 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--paper-chord); }
+.igmr-text h5 { margin: 1.3em 0 .5em; font: italic 600 1.02em/1.3 var(--serif); color: var(--paper-ink); }
+.igmr-text p { margin: 0 0 .85em; line-height: 1.58; text-align: left; overflow-wrap: anywhere; scroll-margin-top: 76px; }
+.igmr-text p.alvo { background: rgba(214, 178, 110, .2); box-shadow: 0 0 0 6px rgba(214, 178, 110, .2); border-radius: 4px; }
+.igmr-text .igmr-num { color: var(--paper-chord); }
+.igmr-text sup, .igmr-snip sup { font-size: .62em; line-height: 0; color: var(--paper-muted); }
+.igmr-text mark { background: rgba(214, 178, 110, .45); color: inherit; border-radius: 3px; padding: 0 1px; }
+.igmr-n { flex: none; min-width: 40px; height: 40px; padding: 0 6px; border-radius: 12px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line-soft); color: var(--gold-2); font: 600 14px/1 var(--sans); }
+.row .igmr-snip { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-style: normal; line-height: 1.45; }
+.igmr-fonte { margin: 16px 16px 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.igmr-fonte a { color: var(--gold-2); text-decoration: underline; }
+.igmr-ok { margin-bottom: 8px; }

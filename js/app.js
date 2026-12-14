@@ -436,6 +436,7 @@
         <a class="tile wide" href="#/ppts"><span class="cat-ico">${catIc('nota')}</span><span><strong>Meus PPTs</strong><small>Guarde os PPTs prontos e use quando quiser</small></span>${ic('chev', 'sm')}</a>
         <a class="tile wide" href="#/liturgia"><span class="cat-ico">${ic('book')}</span><span><strong>Liturgia do dia</strong><small>Leituras, salmo e evangelho de hoje</small></span>${ic('chev', 'sm')}</a>
         <a class="tile wide" href="#/oracoes"><span class="cat-ico">${catIc('calice')}</span><span><strong>Orações Eucarísticas</strong><small>Guarde as 14 no app e leia sem internet</small></span>${ic('chev', 'sm')}</a>
+        <a class="tile wide" href="#/igmr"><span class="cat-ico">${catIc('livro')}</span><span><strong>Instrução Geral do Missal</strong><small>As normas da Missa (IGMR), com busca</small></span>${ic('chev', 'sm')}</a>
       </section>
       ${h.length ? `<div class="sec-title">Vistas recentemente <a href="#/historico">Ver tudo</a></div>
       <div class="hscroll">${h.map(s => `<a class="mini" href="#/musica/${encodeURIComponent(s.id)}"><span class="thumb ${thumbCls(s)}" style="width:100%">${CROSS_THUMB}</span><b>${esc(s.titulo)}</b><span>${esc(catOf(s.categoria).nome)}</span></a>`).join('')}</div>` : ''}
@@ -1731,6 +1732,238 @@ Regras:
     };
   };
 
+  /* ---------- Instrução Geral do Missal Romano (IGMR) ----------
+   * Tradução para o Brasil (2002) publicada no site da Congregação para o Clero (Santa Sé).
+   * Como nas Orações Eucarísticas, o texto NÃO vai no código: o app baixa a página
+   * (via r.jina.ai, por causa do CORS), separa capítulos, seções e números e guarda no
+   * aparelho. Depois abre sem internet, com índice e busca por palavra ou número. */
+  const IGMR_SITE = 'https://www.clerus.org/clerus/dati/2007-11/23-13/01MISSALROMANO.html';
+  const IGMR_PDF = 'https://arquidiocesedegoiania.org.br/wp-content/uploads/2025/02/instrucao-geral-do-missal-romano-0393222.pdf';
+  const igmrData = () => store.get('igmr', null);
+  const capTxt = s => { const t = s.toLocaleLowerCase('pt-BR'); return t.charAt(0).toLocaleUpperCase('pt-BR') + t.slice(1); };
+  const isCaps = s => s === s.toLocaleUpperCase('pt-BR') && /[A-ZÀ-Ý]/.test(s);
+
+  /** Lê o HTML da página (exportada do Word: um <p> por parágrafo, títulos centralizados). */
+  function parseIGMR(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const caps = [];
+    let cap = null, ultimoNum = 0;
+    const add = b => { if (cap) cap.b.push(b); };
+    for (const p of doc.querySelectorAll('p')) {
+      const t = p.textContent.replace(/[ \s]+/g, ' ').trim();
+      if (!t) continue;
+      const centro = /center/i.test(p.getAttribute('align') || '') || /text-align:\s*center/i.test(p.getAttribute('style') || '');
+      if (centro) {
+        if (/^pro[eê]mio$/i.test(t)) { caps.push(cap = { id: 'P', n: 'Proêmio', t: 'Proêmio', b: [] }); continue; }
+        const m = t.match(/^cap[ií]tulo\s+([IVX]+)$/i);
+        if (m) {
+          const rom = m[1].toUpperCase();
+          // a página repete "CAPÍTULO IV" na seção "IV. Algumas normas mais gerais…": vira seção
+          if (cap && cap.rom === rom) { add({ k: 's', t: rom + '.', cont: true }); continue; }
+          caps.push(cap = { id: String(caps.filter(c => c.rom).length + 1), rom, n: 'Capítulo ' + rom, t: '', b: [] });
+          continue;
+        }
+        if (!cap) continue; // folha de rosto
+        const last = cap.b[cap.b.length - 1];
+        if (!cap.b.length && cap.rom) { cap.t = (cap.t ? cap.t + ' ' : '') + t; continue; } // título do capítulo
+        if (last && last.k === 's' && (last.cont || isCaps(t))) { last.t += ' ' + t; delete last.cont; continue; }
+        add({ k: 's', t });
+        continue;
+      }
+      if (!cap) continue;
+      let num = t.match(/^(\d{1,3})\.\s+(.*)$/);
+      // às vezes falta o ponto depois do número (ex.: "142 Em seguida…"): aceita se for o próximo
+      if (!num) { const m2 = t.match(/^(\d{1,3})\s+([A-ZÀ-Ý].*)$/); if (m2 && Number(m2[1]) === ultimoNum + 1) num = m2; }
+      if (num) { ultimoNum = Number(num[1]); add({ k: 'p', n: ultimoNum, t: num[2] }); continue; }
+      const last = cap.b[cap.b.length - 1];
+      // títulos que não vêm centralizados: curtos, sem pontuação no fim e sem cara de item de lista
+      const titulo = t.length < 100 && !/[.:;,]$/.test(t) && !/^([a-z]|-|–|[a-z]\))/.test(t);
+      if (titulo && /^([IVX]+\.|[A-H]\))\s/.test(t)) { add({ k: 's', t }); continue; }
+      if (titulo && last && last.k === 's' && isCaps(last.t) && isCaps(t)) { last.t += ' ' + t; continue; }
+      if (titulo) { add({ k: 'h', t }); continue; }
+      add({ k: 'p', n: ultimoNum, c: 1, t });
+    }
+    for (const c of caps) {
+      c.t = c.rom ? capTxt(c.t) : c.t;
+      c.b.forEach(b => { if (b.k === 's') b.t = b.t.replace(/^([IVX]+\.|[A-H]\))\s*/, (_, r) => r + ' ') ; });
+      const nums = c.b.filter(b => b.k === 'p' && !b.c).map(b => b.n);
+      c.de = nums[0]; c.ate = nums[nums.length - 1];
+    }
+    return caps;
+  }
+
+  let igmrBaixando = null, igmrAutoTentado = false;
+  function baixarIGMR() {
+    if (igmrBaixando) return igmrBaixando;
+    igmrBaixando = (async () => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 60000);
+      let html;
+      try {
+        const r = await fetch(READER + IGMR_SITE, { headers: { 'X-Return-Format': 'html' }, signal: ctl.signal });
+        if (!r.ok) throw new Error('O site não respondeu (erro ' + r.status + ').');
+        html = await r.text();
+      } catch (e) {
+        throw new Error(e.name === 'AbortError' ? 'O site demorou demais para responder. Tente de novo.' : navigator.onLine === false ? 'Sem internet. Conecte o aparelho e tente de novo.' : (e.message.startsWith('O site') ? e.message : 'Não consegui abrir o site da Instrução Geral.'));
+      } finally { clearTimeout(timer); }
+      const caps = parseIGMR(html);
+      const total = caps.reduce((s, c) => s + c.b.filter(b => b.k === 'p' && !b.c).length, 0);
+      if (caps.length < 5 || total < 300) throw new Error('O site mudou e não consegui separar a Instrução Geral.');
+      if (!store.set('igmr', { v: 1, em: new Date().toISOString().slice(0, 10), caps })) throw new Error('Sem espaço no aparelho para guardar o texto.');
+      return total;
+    })().finally(() => { igmrBaixando = null; });
+    return igmrBaixando;
+  }
+  async function baixarIGMRUI(btn) {
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Baixando a Instrução Geral…'; }
+    try {
+      const n = await baixarIGMR();
+      toast(`Instrução Geral salva neste aparelho (${n} números)`);
+      render();
+    } catch (e) {
+      toast(e.message);
+      if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
+    }
+  }
+
+  /** Texto já escapado; números colados às palavras (afirmou1, "comunitária"45) são notas de rodapé. */
+  const igmrNotas = s => s.replace(/([A-Za-zÀ-ÿ)"”»]|&quot;)(\d{1,3})(?=[\s,.;:)!?"”»]|&quot;|$)/g, '$1<sup>$2</sup>');
+  function igmrMark(txt, termos) {
+    let h = igmrNotas(esc(txt));
+    if (!termos.length) return h;
+    // destaca ignorando acentos: mapeia posições do texto normalizado para o original
+    const plain = esc(txt), n = norm(plain);
+    if (n.length !== plain.length) return h;
+    const marcas = [];
+    for (const t of termos) { let i = -1; while ((i = n.indexOf(t, i + 1)) >= 0) marcas.push([i, i + t.length]); }
+    if (!marcas.length) return h;
+    marcas.sort((a, b) => a[0] - b[0]);
+    let out = '', pos = 0;
+    for (const [a, b] of marcas) { if (a < pos) continue; out += plain.slice(pos, a) + '<mark>' + plain.slice(a, b) + '</mark>'; pos = b; }
+    return igmrNotas(out + plain.slice(pos));
+  }
+  function igmrBusca(caps, q) {
+    const termos = norm(q).split(/\s+/).filter(t => t.length > 1);
+    const res = [];
+    if (!termos.length) return { termos, res };
+    for (const c of caps) for (const b of c.b) {
+      if (b.k !== 'p') continue;
+      const n = norm(b.t);
+      if (!termos.every(t => n.includes(t))) continue;
+      const i = n.indexOf(termos[0]);
+      const ini = Math.max(0, i - 50);
+      res.push({ c, b, snip: (ini ? '…' : '') + b.t.slice(ini, ini + 170) + (ini + 170 < b.t.length ? '…' : '') });
+    }
+    return { termos, res };
+  }
+  const capDe = (caps, n) => caps.find(c => c.b.some(b => b.k === 'p' && !b.c && b.n === n));
+
+  views.igmr = ([modo, capId], q) => {
+    const data = igmrData();
+    const caps = data ? data.caps : [];
+    const fonte = `<p class="igmr-fonte">Tradução para o Brasil (2002), publicada pela Santa Sé no site da <a href="${IGMR_SITE}" target="_blank" rel="noopener">Congregação para o Clero</a>. Há também o <a href="${IGMR_PDF}" target="_blank" rel="noopener">PDF</a> (Arquidiocese de Goiânia). A edição revista que acompanha a 3ª edição do Missal no Brasil é publicada pelas Edições CNBB.</p>`;
+
+    if (!data) {
+      return {
+        tab: '',
+        html: `${topbar('Instrução Geral do Missal')}
+        <div class="oe-get">
+          <b>Baixe a Instrução Geral para este aparelho</b>
+          <p class="oe-p">O app busca o texto da <em>Instrução Geral do Missal Romano</em> (IGMR) no site da Santa Sé e guarda aqui. Precisa de internet só desta vez; depois abre sem internet, com índice e busca.</p>
+          <button class="btn gold block" data-act="igmrbaixar">${ic('download', 'sm')} Baixar a Instrução Geral</button>
+          <div class="oe-btns">
+            <a class="btn small" href="${IGMR_PDF}" target="_blank" rel="noopener">${ic('book', 'sm')} Abrir o PDF</a>
+            <a class="btn small" href="${IGMR_SITE}" target="_blank" rel="noopener">${ic('link', 'sm')} Abrir o site</a>
+          </div>
+        </div>
+        ${fonte}`,
+        after(el) {
+          const dl = $('[data-act="igmrbaixar"]', el);
+          dl.onclick = () => baixarIGMRUI(dl);
+          if (navigator.onLine !== false && !igmrAutoTentado) { igmrAutoTentado = true; baixarIGMRUI(dl); }
+        }
+      };
+    }
+
+    // leitura de um capítulo
+    const cap = modo === 'c' && caps.find(c => c.id === capId);
+    if (cap) {
+      const i = caps.indexOf(cap), prev = caps[i - 1], next = caps[i + 1];
+      const alvo = Number(q.get('n')) || 0;
+      const termos = q.get('q') ? norm(q.get('q')).split(/\s+/).filter(t => t.length > 1) : [];
+      let corpo = '';
+      for (const b of cap.b) {
+        if (b.k === 's') corpo += `<h4>${esc(b.t)}</h4>`;
+        else if (b.k === 'h') corpo += `<h5>${esc(b.t)}</h5>`;
+        else corpo += b.c ? `<p>${igmrMark(b.t, termos)}</p>`
+          : `<p id="igmr-n${b.n}" class="${b.n === alvo ? 'alvo' : ''}"><b class="igmr-num">${b.n}.</b> ${igmrMark(b.t, termos)}</p>`;
+      }
+      return {
+        tab: '',
+        html: `${topbar(cap.n)}
+        <div class="tools"><div class="tool"><button data-fs="-1" aria-label="Diminuir letra">A−</button><button data-fs="1" aria-label="Aumentar letra">A+</button></div>
+          <span class="sp"></span><a class="btn small" href="#/igmr">${ic('list', 'sm')} Índice</a></div>
+        <article class="paper igmr-text" style="--fs:${settings().fs}px">
+          <small class="igmr-cap">${esc(cap.rom ? cap.n : 'Instrução Geral do Missal Romano')}${cap.de ? ` · nn. ${cap.de}–${cap.ate}` : ''}</small>
+          <h3>${esc(cap.t)}</h3>${corpo}</article>
+        <div class="oe-nav">
+          ${prev ? `<a class="btn small" href="#/igmr/c/${prev.id}">${ic('back', 'sm')} ${esc(prev.rom || prev.n)}</a>` : '<span></span>'}
+          <a class="btn small" href="#/igmr">Índice</a>
+          ${next ? `<a class="btn small" href="#/igmr/c/${next.id}">${esc(next.rom || next.n)} ${ic('chev', 'sm')}</a>` : '<span></span>'}
+        </div>`,
+        after(el) {
+          $$('[data-fs]', el).forEach(b => b.onclick = () => { const fs = Math.min(30, Math.max(14, settings().fs + Number(b.dataset.fs))); setSettings({ fs }); $('.paper', el).style.setProperty('--fs', fs + 'px'); });
+          const p = alvo && $('#igmr-n' + alvo, el);
+          // rola até o número, descontando a barra do topo (fixa)
+          if (p) requestAnimationFrame(() => { const tb = $('.topbar', el); window.scrollTo(0, p.getBoundingClientRect().top + scrollY - (tb ? tb.offsetHeight : 0) - 14); });
+          else window.scrollTo(0, 0);
+        }
+      };
+    }
+
+    // índice + busca
+    const termo = (q.get('q') || '').trim();
+    let lista;
+    if (termo && /^\d{1,3}$/.test(termo)) {
+      const c = capDe(caps, Number(termo));
+      lista = c ? `<ul class="list"><li><a class="row" href="#/igmr/c/${c.id}?n=${termo}">
+          <span class="cat-ico">${catIc('livro')}</span>
+          <span class="body"><b>Número ${esc(termo)}</b><span class="sub">${esc(c.n)} · ${esc(c.t)}</span></span>${ic('chev', 'sm chev')}</a></li></ul>`
+        : `<div class="hint">A Instrução Geral vai do número 1 ao ${caps[caps.length - 1].ate}.</div>`;
+    } else if (termo) {
+      const { termos, res } = igmrBusca(caps, termo);
+      lista = res.length ? `<div class="sec-title">Resultados <span>${res.length}</span></div>
+        <ul class="list">${res.slice(0, 120).map(r => `<li><a class="row" href="#/igmr/c/${r.c.id}?n=${r.b.n}&q=${encodeURIComponent(termo)}">
+          <span class="igmr-n">${r.b.n || '·'}</span>
+          <span class="body"><b>${esc(r.c.n)}</b><span class="snip igmr-snip">${igmrMark(r.snip, termos)}</span></span>${ic('chev', 'sm chev')}</a></li>`).join('')}</ul>
+        ${res.length > 120 ? `<div class="hint">Mostrando 120 de ${res.length}. Use mais palavras para achar mais rápido.</div>` : ''}`
+        : `<div class="hint">Nada encontrado para “${esc(termo)}”.</div>`;
+    } else {
+      lista = `<div class="sec-title">Índice</div>
+        <ul class="list">${caps.map(c => `<li><a class="row" href="#/igmr/c/${c.id}">
+          <span class="igmr-n">${esc(c.rom || '·')}</span>
+          <span class="body"><b>${esc(c.t)}</b><span class="sub">${c.rom ? esc(c.n) + ' · ' : ''}nn. ${c.de}–${c.ate}</span></span>${ic('chev', 'sm chev')}</a></li>`).join('')}</ul>`;
+    }
+    return {
+      tab: '',
+      html: `${topbar('Instrução Geral do Missal')}
+      <form class="searchbar" role="search" data-igmr-search>
+        ${ic('search')}
+        <input type="search" name="q" value="${esc(termo)}" placeholder="Palavra (ex.: canto, ambão) ou número" enterkeyhint="search" autocomplete="off" aria-label="Buscar na Instrução Geral">
+        ${termo ? `<button type="button" class="ib" data-act="igmrlimpar" aria-label="Limpar">${ic('x', 'sm')}</button>` : ''}
+      </form>
+      ${lista}
+      ${termo ? '' : `${fonte}<div class="oe-ok igmr-ok">${ic('check', 'sm')} Salva neste aparelho${data.em ? ' em ' + data.em.split('-').reverse().join('/') : ''}. <button data-act="igmrbaixar" class="oe-again">Baixar de novo</button></div>`}`,
+      after(el) {
+        const f = $('[data-igmr-search]', el);
+        f.onsubmit = e => { e.preventDefault(); const t = f.q.value.trim(); go(t ? '#/igmr?q=' + encodeURIComponent(t) : '#/igmr', true); f.q.blur(); };
+        const lp = $('[data-act="igmrlimpar"]', el); if (lp) lp.onclick = () => go('#/igmr', true);
+        const dl = $('[data-act="igmrbaixar"]', el); if (dl) dl.onclick = () => baixarIGMRUI(dl);
+      }
+    };
+  };
+
   /* ---------- Liturgia diária ----------
    * Leituras do dia pela API aberta liturgia.up.railway.app (textos litúrgicos da CNBB).
    * Cada dia aberto fica guardado no aparelho e pode ser lido sem internet depois. */
@@ -2573,6 +2806,7 @@ Regras:
         <a href="#/nuvem">${ic('upload')}<span>Biblioteca online<small>Entrar para dividir os PPTs entre os membros</small></span>${ic('chev', 'sm')}</a>
         <a href="#/ia">${ic('music')}<span>Cifras com IA (Gemini)<small>${iaKey() ? 'Ativada neste aparelho' : 'Grátis: a cifra aparece sozinha'}</small></span>${ic('chev', 'sm')}</a>
         <a href="#/oracoes">${ic('cross')}<span>Orações Eucarísticas</span>${ic('chev', 'sm')}</a>
+        <a href="#/igmr">${ic('book')}<span>Instrução Geral do Missal Romano<small>IGMR: índice e busca, sem internet</small></span>${ic('chev', 'sm')}</a>
         <a href="#/historico">${ic('clock')}<span>Histórico</span>${ic('chev', 'sm')}</a>
         <a href="#/buscar">${ic('search')}<span>Buscar</span>${ic('chev', 'sm')}</a>
       </div>
