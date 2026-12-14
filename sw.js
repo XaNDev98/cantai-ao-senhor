@@ -1,5 +1,5 @@
 /* Service worker: o app funciona sem internet depois da primeira visita. */
-const VERSION = 'cantai-v30';
+const VERSION = 'cantai-v31';
 const SHELL = [
   './',
   'index.html',
@@ -18,6 +18,8 @@ const SHELL = [
   'js/app.js',
   'vendor/pptxgen.bundle.js',
   'vendor/acordes.json',
+  'vendor/pdf.min.js',
+  'vendor/pdf.worker.min.js',
   'manifest.webmanifest',
   'icons/favicon.svg',
   'icons/icon-192.png',

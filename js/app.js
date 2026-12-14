@@ -436,7 +436,7 @@
         <a class="tile wide" href="#/ppts"><span class="cat-ico">${catIc('nota')}</span><span><strong>Meus PPTs</strong><small>Guarde os PPTs prontos e use quando quiser</small></span>${ic('chev', 'sm')}</a>
         <a class="tile wide" href="#/liturgia"><span class="cat-ico">${ic('book')}</span><span><strong>Liturgia do dia</strong><small>Leituras, salmo e evangelho de hoje</small></span>${ic('chev', 'sm')}</a>
         <a class="tile wide" href="#/oracoes"><span class="cat-ico">${catIc('calice')}</span><span><strong>Orações Eucarísticas</strong><small>Guarde as 14 no app e leia sem internet</small></span>${ic('chev', 'sm')}</a>
-        <a class="tile wide" href="#/igmr"><span class="cat-ico">${catIc('livro')}</span><span><strong>Instrução Geral do Missal</strong><small>As normas da Missa (IGMR), com busca</small></span>${ic('chev', 'sm')}</a>
+        <a class="tile wide" href="#/missal"><span class="cat-ico">${catIc('livro')}</span><span><strong>Rito da Missa e Instrução Geral</strong><small>O livrinho do povo e a IGMR, sem internet</small></span>${ic('chev', 'sm')}</a>
       </section>
       ${h.length ? `<div class="sec-title">Vistas recentemente <a href="#/historico">Ver tudo</a></div>
       <div class="hscroll">${h.map(s => `<a class="mini" href="#/musica/${encodeURIComponent(s.id)}"><span class="thumb ${thumbCls(s)}" style="width:100%">${CROSS_THUMB}</span><b>${esc(s.titulo)}</b><span>${esc(catOf(s.categoria).nome)}</span></a>`).join('')}</div>` : ''}
@@ -1737,6 +1737,8 @@ Regras:
    * Como nas Orações Eucarísticas, o texto NÃO vai no código: o app baixa a página
    * (via r.jina.ai, por causa do CORS), separa capítulos, seções e números e guarda no
    * aparelho. Depois abre sem internet, com índice e busca por palavra ou número. */
+  /** Data de hoje no fuso do aparelho (AAAA-MM-DD). */
+  const hojeISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const IGMR_SITE = 'https://www.clerus.org/clerus/dati/2007-11/23-13/01MISSALROMANO.html';
   const IGMR_PDF = 'https://arquidiocesedegoiania.org.br/wp-content/uploads/2025/02/instrucao-geral-do-missal-romano-0393222.pdf';
   const igmrData = () => store.get('igmr', null);
@@ -1809,7 +1811,7 @@ Regras:
       const caps = parseIGMR(html);
       const total = caps.reduce((s, c) => s + c.b.filter(b => b.k === 'p' && !b.c).length, 0);
       if (caps.length < 5 || total < 300) throw new Error('O site mudou e não consegui separar a Instrução Geral.');
-      if (!store.set('igmr', { v: 1, em: new Date().toISOString().slice(0, 10), caps })) throw new Error('Sem espaço no aparelho para guardar o texto.');
+      if (!store.set('igmr', { v: 1, em: hojeISO(), caps })) throw new Error('Sem espaço no aparelho para guardar o texto.');
       return total;
     })().finally(() => { igmrBaixando = null; });
     return igmrBaixando;
@@ -1960,6 +1962,241 @@ Regras:
         f.onsubmit = e => { e.preventDefault(); const t = f.q.value.trim(); go(t ? '#/igmr?q=' + encodeURIComponent(t) : '#/igmr', true); f.q.blur(); };
         const lp = $('[data-act="igmrlimpar"]', el); if (lp) lp.onclick = () => go('#/igmr', true);
         const dl = $('[data-act="igmrbaixar"]', el); if (dl) dl.onclick = () => baixarIGMRUI(dl);
+      }
+    };
+  };
+
+  /* ---------- Rito da Missa celebrada com o povo ----------
+   * Livrinho das Edições CNBB (3ª edição típica do Missal), vendido e protegido por
+   * direito autoral: não há cópia livre na internet, então a pessoa carrega o PDF dela
+   * uma vez. O arquivo fica só neste aparelho (IndexedDB) e abre sem internet, página
+   * por página (pdf.js), com busca no texto. */
+  const RITO_INFO = 'https://www.cnbb.org.br/edicoes-cnbb-publica-oracoes-eucaristicas-para-a-concelebracao-e-o-rito-da-missa-celebrada-com-o-povo/';
+  const docsDB = (() => {
+    let p = null;
+    const open = () => p || (p = new Promise((res, rej) => {
+      const rq = indexedDB.open('cantai-docs', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('docs');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => { p = null; rej(rq.error); };
+    }));
+    const run = async (mode, fn) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction('docs', mode);
+        const r = fn(t.objectStore('docs'));
+        t.oncomplete = () => res(r.result);
+        t.onerror = () => rej(t.error);
+        t.onabort = () => rej(t.error || new Error('Sem espaço no aparelho para guardar o PDF.'));
+      });
+    };
+    return { get: k => run('readonly', s => s.get(k)), put: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)) };
+  })();
+
+  let pdfjsP = null;
+  function loadPdfjs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (!pdfjsP) pdfjsP = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/pdf.min.js';
+      s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; res(window.pdfjsLib); };
+      s.onerror = () => { pdfjsP = null; s.remove(); rej(new Error('Não consegui carregar o leitor de PDF. Abra o app com internet uma vez.')); };
+      document.head.appendChild(s);
+    });
+    return pdfjsP;
+  }
+
+  const ritoMeta = () => store.get('rito:meta', null);
+  let ritoDoc = null; // PDF já aberto (reaproveitado entre as telas)
+  async function abrirRitoDoc() {
+    if (ritoDoc) return ritoDoc;
+    const [lib, reg] = await Promise.all([loadPdfjs(), docsDB.get('rito')]);
+    if (!reg || !reg.blob) throw new Error('O PDF não está mais neste aparelho. Carregue de novo.');
+    ritoDoc = await lib.getDocument({ data: new Uint8Array(await reg.blob.arrayBuffer()) }).promise;
+    return ritoDoc;
+  }
+  function fecharRitoDoc() { if (ritoDoc) { ritoDoc.destroy(); ritoDoc = null; } }
+
+  async function importarRito(file, btn) {
+    if (!file) return;
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.classList.add('busy'); btn.innerHTML = '<span class="spin"></span> Lendo o PDF…'; }
+    try {
+      const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+      if (String.fromCharCode(...head) !== '%PDF-') throw new Error('Esse arquivo não é um PDF.');
+      const lib = await loadPdfjs();
+      const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const textos = [], tam = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const pg = await doc.getPage(i);
+        const vp = pg.getViewport({ scale: 1 });
+        tam.push([Math.round(vp.width), Math.round(vp.height)]);
+        const tc = await pg.getTextContent();
+        textos.push(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+/g, ' ').trim());
+        if (btn && i % 5 === 0) btn.innerHTML = `<span class="spin"></span> Lendo o PDF… ${i} de ${doc.numPages}`;
+      }
+      await doc.destroy();
+      await docsDB.put('rito', { blob: file, textos });
+      fecharRitoDoc();
+      const comTexto = textos.filter(t => t.length > 20).length;
+      store.set('rito:meta', { nome: file.name, paginas: textos.length, tam, busca: comTexto > textos.length / 3, em: hojeISO() });
+      toast(`PDF salvo neste aparelho (${textos.length} páginas)`);
+      go('#/rito', true);
+    } catch (e) {
+      toast(e && e.name === 'PasswordException' ? 'O PDF tem senha. Use um PDF sem senha.' : (e && e.message) || 'Não consegui ler esse PDF.');
+      if (btn && btn.isConnected) { btn.classList.remove('busy'); btn.innerHTML = old; }
+    }
+  }
+
+  views.missal = () => {
+    const rm = ritoMeta(), ig = igmrData();
+    return {
+      tab: '',
+      html: `${topbar('Missal Romano')}
+      <p class="igmr-fonte" style="margin-top:14px">O rito da Missa para acompanhar a celebração e as normas da Instrução Geral, guardados no aparelho para ler sem internet.</p>
+      <ul class="list">
+        <li><a class="row" href="#/rito"><span class="cat-ico ${rm ? '' : 'off'}">${catIc('calice')}</span>
+          <span class="body"><b>Rito da Missa celebrada com o povo</b><span class="sub">${rm ? `Seu PDF · ${rm.paginas} páginas` : 'Carregue o PDF do livrinho'}</span></span>${ic('chev', 'sm chev')}</a></li>
+        <li><a class="row" href="#/igmr"><span class="cat-ico ${ig ? '' : 'off'}">${catIc('livro')}</span>
+          <span class="body"><b>Instrução Geral do Missal Romano</b><span class="sub">${ig ? 'Salva no aparelho · nn. 1–399' : 'Baixa do site da Santa Sé'}</span></span>${ic('chev', 'sm chev')}</a></li>
+      </ul>`
+    };
+  };
+
+  views.rito = (_, q) => {
+    const meta = ritoMeta();
+    const pick = (rotulo, cls = 'btn gold block') => `<label class="${cls} rito-pick">${ic('upload', 'sm')} ${rotulo}<input type="file" accept="application/pdf,.pdf" hidden data-act="ritofile"></label>`;
+    const ligarPick = el => $$('[data-act="ritofile"]', el).forEach(f => f.onchange = e => importarRito(e.target.files[0], f.closest('label')));
+    if (!meta) {
+      return {
+        tab: '',
+        html: `${topbar('Rito da Missa')}
+        <div class="oe-get">
+          <b>Rito da Missa celebrada com o povo</b>
+          <p class="oe-p">Livrinho das Edições CNBB com a tradução da 3ª edição do Missal Romano. Ele é vendido e tem direito autoral, por isso não vem pronto no app nem está livre na internet.</p>
+          <p class="oe-p">Escolha o <em>PDF</em> que você tem: o app guarda só neste aparelho e depois abre sem internet, página por página, com busca.</p>
+          ${pick('Escolher o PDF do livrinho')}
+          <small>Para usar em outro aparelho, carregue o PDF nele também. <a href="${RITO_INFO}" target="_blank" rel="noopener">Sobre o livro (CNBB)</a></small>
+        </div>`,
+        after: ligarPick
+      };
+    }
+
+    const termo = (q.get('q') || '').trim();
+    const alvo = Math.min(meta.paginas, Math.max(1, Number(q.get('p')) || 1));
+    const zoom = settings().ritoZoom || 1;
+    const bar = `<form class="searchbar" role="search" data-rito-search>
+        ${ic('search')}
+        <input type="search" name="q" value="${esc(termo)}" placeholder="${meta.busca ? 'Buscar no livrinho (ex.: Glória, Creio)' : 'Ir para a página…'}" enterkeyhint="search" autocomplete="off" aria-label="Buscar no Rito da Missa">
+        ${termo ? `<button type="button" class="ib" data-act="ritolimpar" aria-label="Limpar">${ic('x', 'sm')}</button>` : ''}
+      </form>`;
+    const ligarBusca = el => {
+      const f = $('[data-rito-search]', el);
+      f.onsubmit = e => {
+        e.preventDefault();
+        const t = f.q.value.trim();
+        if (/^\d{1,4}$/.test(t)) go('#/rito?p=' + t, true);
+        else go(t ? '#/rito?q=' + encodeURIComponent(t) : '#/rito', true);
+        f.q.blur();
+      };
+      const lp = $('[data-act="ritolimpar"]', el); if (lp) lp.onclick = () => go('#/rito', true);
+    };
+
+    if (termo) {
+      return {
+        tab: '',
+        html: `${topbar('Rito da Missa')}${bar}<div id="ritores"><div class="hint loading"><span class="spin"></span> Buscando…</div></div>`,
+        async after(el) {
+          ligarBusca(el);
+          const box = $('#ritores', el);
+          let reg;
+          try { reg = await docsDB.get('rito'); } catch { reg = null; }
+          if (!box.isConnected) return;
+          if (!reg) { box.innerHTML = '<div class="hint">O PDF não está mais neste aparelho. Carregue de novo.</div>'; return; }
+          if (!meta.busca) { box.innerHTML = '<div class="hint">Este PDF é só imagem (escaneado), então não dá para buscar palavras. Digite o número da página para ir até ela.</div>'; return; }
+          const termos = norm(termo).split(/\s+/).filter(t => t.length > 1);
+          const res = [];
+          reg.textos.forEach((t, i) => {
+            const n = norm(t);
+            if (!termos.length || !termos.every(x => n.includes(x))) return;
+            const k = n.indexOf(termos[0]), ini = Math.max(0, k - 50);
+            res.push({ p: i + 1, snip: (ini ? '…' : '') + t.slice(ini, ini + 170).replace(/\s+/g, ' ') + '…' });
+          });
+          box.innerHTML = res.length ? `<div class="sec-title">Páginas <span>${res.length}</span></div>
+            <ul class="list">${res.map(r => `<li><a class="row" href="#/rito?p=${r.p}">
+              <span class="igmr-n">${r.p}</span>
+              <span class="body"><b>Página ${r.p}</b><span class="snip igmr-snip">${igmrMark(r.snip, termos)}</span></span>${ic('chev', 'sm chev')}</a></li>`).join('')}</ul>`
+            : `<div class="hint">Nada encontrado para “${esc(termo)}”.</div>`;
+        }
+      };
+    }
+
+    const largura = Math.max(...meta.tam.map(t => t[0]));
+    return {
+      tab: '',
+      html: `${topbar('Rito da Missa')}${bar}
+      <div class="tools rito-tools"><div class="tool"><button data-zoom="-1" aria-label="Diminuir">A−</button><button data-zoom="1" aria-label="Aumentar">A+</button></div>
+        <span class="rito-pg" id="ritopg">Página ${alvo} de ${meta.paginas}</span></div>
+      <div class="rito-pages${zoom > 1 ? ' zoom' : ''}" id="ritopages">${meta.tam.map(([w, h], i) =>
+        `<div class="rito-page" data-p="${i + 1}" style="width:${(100 * zoom * w / largura).toFixed(2)}%;aspect-ratio:${w}/${h}"><span>${i + 1}</span></div>`).join('')}</div>
+      <div class="rito-foot">
+        <small>${esc(meta.nome)} · salvo neste aparelho${meta.em ? ' em ' + meta.em.split('-').reverse().join('/') : ''}</small>
+        <div class="oe-btns">${pick('Trocar PDF', 'btn small')}<button class="btn small danger" data-act="ritodel">${ic('trash', 'sm')} Apagar</button></div>
+      </div>`,
+      after(el) {
+        ligarBusca(el);
+        ligarPick(el);
+        $('[data-act="ritodel"]', el).onclick = async () => {
+          if (!confirm('Apagar o PDF do Rito da Missa deste aparelho?')) return;
+          fecharRitoDoc();
+          try { await docsDB.del('rito'); } catch { /* já não estava */ }
+          store.set('rito:meta', null);
+          toast('PDF apagado deste aparelho'); go('#/rito', true);
+        };
+        let atual = alvo;
+        $$('[data-zoom]', el).forEach(b => b.onclick = () => {
+          const z = Math.min(2.5, Math.max(1, Math.round((zoom + 0.25 * Number(b.dataset.zoom)) * 100) / 100));
+          if (z === zoom) return;
+          setSettings({ ritoZoom: z });
+          go('#/rito?p=' + atual, true);
+        });
+        const pages = $$('.rito-page', el);
+        const tb = $('.topbar', el);
+        if (alvo > 1) requestAnimationFrame(() => window.scrollTo(0, pages[alvo - 1].getBoundingClientRect().top + scrollY - (tb ? tb.offsetHeight : 0) - $(".rito-tools", el).offsetHeight - 8));
+        else window.scrollTo(0, 0);
+
+        const feitas = new Set();
+        async function desenhar(div) {
+          const n = Number(div.dataset.p);
+          if (feitas.has(n)) return;
+          feitas.add(n);
+          try {
+            const doc = await abrirRitoDoc();
+            if (!div.isConnected) return;
+            const pg = await doc.getPage(n);
+            const base = pg.getViewport({ scale: 1 });
+            const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+            const vp = pg.getViewport({ scale: div.clientWidth / base.width * dpr });
+            const cv = document.createElement('canvas');
+            cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+            await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            if (div.isConnected) { div.innerHTML = ''; div.appendChild(cv); div.classList.add('ok'); }
+          } catch (e) {
+            feitas.delete(n);
+            if (div.isConnected) div.innerHTML = `<span class="rito-err">${esc(e.message || 'Erro ao abrir a página')}</span>`;
+          }
+        }
+        // desenha só as páginas perto da tela; a página do topo vira "Página X de N"
+        const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) desenhar(e.target); }), { rootMargin: '900px 0px' });
+        pages.forEach(p => io.observe(p));
+        const pgEl = $('#ritopg', el);
+        const onScroll = () => {
+          if (!el.contains(pgEl)) return window.removeEventListener('scroll', onScroll);
+          const topo = (tb ? tb.offsetHeight : 0) + $(".rito-tools", el).offsetHeight + 30;
+          const vis = pages.find(p => p.getBoundingClientRect().bottom > topo);
+          if (vis && Number(vis.dataset.p) !== atual) { atual = Number(vis.dataset.p); pgEl.textContent = `Página ${atual} de ${meta.paginas}`; history.replaceState(null, '', '#/rito?p=' + atual); }
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
       }
     };
   };
@@ -2806,7 +3043,7 @@ Regras:
         <a href="#/nuvem">${ic('upload')}<span>Biblioteca online<small>Entrar para dividir os PPTs entre os membros</small></span>${ic('chev', 'sm')}</a>
         <a href="#/ia">${ic('music')}<span>Cifras com IA (Gemini)<small>${iaKey() ? 'Ativada neste aparelho' : 'Grátis: a cifra aparece sozinha'}</small></span>${ic('chev', 'sm')}</a>
         <a href="#/oracoes">${ic('cross')}<span>Orações Eucarísticas</span>${ic('chev', 'sm')}</a>
-        <a href="#/igmr">${ic('book')}<span>Instrução Geral do Missal Romano<small>IGMR: índice e busca, sem internet</small></span>${ic('chev', 'sm')}</a>
+        <a href="#/missal">${ic('book')}<span>Rito da Missa e Instrução Geral<small>Livrinho do povo (seu PDF) e IGMR, sem internet</small></span>${ic('chev', 'sm')}</a>
         <a href="#/historico">${ic('clock')}<span>Histórico</span>${ic('chev', 'sm')}</a>
         <a href="#/buscar">${ic('search')}<span>Buscar</span>${ic('chev', 'sm')}</a>
       </div>
